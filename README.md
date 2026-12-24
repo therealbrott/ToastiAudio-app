@@ -105,9 +105,9 @@ npm run dist
 
 | Who | Did what | Share of the work |
 | --- | --- | --- |
-| [therealbrott](https://github.com/therealbrott) | The idea, the direction, the feature choices and trying it on a real PC | About 40% |
+| [therealbrott](https://github.com/therealbrott) | The idea, the direction, coding, the feature choices and trying it on a real PC | About 40% |
 | Claude | Writing and testing the code | About 60% |
 
-The shares are therealbrott's own estimate.
+The roles and shares are as therealbrott describes them.
 
 The code is MIT licensed. The installer includes [FFmpeg](https://ffmpeg.org), a separate program under the GPL.
