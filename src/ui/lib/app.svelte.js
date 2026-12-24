@@ -1,0 +1,165 @@
+import { untrack } from 'svelte';
+import { DEFAULTS, THEMES } from '../../shared/settings.js';
+import { accentFrom, call, many, collator, contrast, inkOn, mix } from './util.js';
+
+class App {
+  settings = $state({ ...DEFAULTS });
+  tracks = $state.raw([]);
+  playlists = $state.raw([]);
+  view = $state.raw({ name: 'songs' });
+  query = $state('');
+  toasts = $state([]);
+  menu = $state.raw(null);
+  ask = $state.raw(null);
+  scan = $state({ on: false, done: 0 });
+  lookup = $state({ n: 0, of: 0 });
+  low = $state(false);
+  weak = false;
+  spotify = $state(false);
+  spLists = $state.raw([]);
+  spWaiting = $state(false);
+  copying = $state.raw(null);
+  update = $state.raw({ step: 'idle' });
+  taken = $state.raw([]);
+  history = $state.raw([]);
+  artAccent = $state(null);
+  mini = $state(false);
+  info = {};
+
+  go(name, extra = {}) { this.view = { name, ...extra }; if (name !== 'songs') this.query = ''; }
+  toast(text, action) {
+    const id = Math.random();
+    if (this.toasts.some((t) => t.text === text)) return;
+    this.toasts.push({ id, text, action });
+    setTimeout(() => this.drop(id), action ? 9000 : 5000);
+  }
+  drop(id) { this.toasts = this.toasts.filter((t) => t.id !== id); }
+  // Runs something that can fail and says so plainly.
+  async try(fn, prefix) { try { return await fn(); } catch (e) { this.toast(prefix ? `${prefix}. ${e.message}` : e.message); } }
+
+  #spTry = 0;
+  async connectSpotify() {
+    const id = ++this.#spTry;
+    this.spWaiting = true;
+    await this.try(async () => { await this.set({}, true); try { await call('spLogin'); } catch (e) { if (id === this.#spTry) throw e; return; } this.spotify = true; this.spLists = await call('spLists'); this.toast('Spotify is connected'); }, 'Spotify did not connect');
+    if (id === this.#spTry) this.spWaiting = false;
+  }
+
+  #patch = {}; #timer;
+  set(patch, now = false) {
+    Object.assign(this.settings, patch); Object.assign(this.#patch, patch);
+    clearTimeout(this.#timer);
+    const send = () => { const p = $state.snapshot(this.#patch); this.#patch = {}; return call('set', p); };
+    if (now) return send();
+    this.#timer = setTimeout(() => send().catch((e) => { this.toast(e.message); if ('remoteOn' in patch || 'remotePort' in patch) this.settings.remoteOn = false; }), 160);
+  }
+  savePlaylists(l) { this.playlists = l; call('savePlaylists', $state.snapshot(l)); }
+  addTo(id, tracks) {
+    const p = this.playlists.find((x) => x.id === id);
+    if (!p) return;
+    this.savePlaylists(this.playlists.map((x) => (x === p ? { ...p, tracks: [...p.tracks, ...tracks] } : x)));
+    this.toast(`Added to ${p.name}`);
+  }
+  newPlaylist(name, tracks = [], open = true) {
+    const id = 'pl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    this.savePlaylists([...this.playlists, { id, name, tracks }]);
+    if (open) this.go('playlist', { id });
+    return id;
+  }
+  heard(t) {
+    if (!this.settings.history) return;
+    const x = $state.snapshot(t); this.history = [{ ...x, at: Date.now() }, ...this.history].slice(0, 1000);
+    call('heard', x);
+  }
+  clearHistory() {
+    const old = this.history; if (!old.length) return this.toast('There is no history yet');
+    this.history = []; call('setHistory', []);
+    this.toast('History cleared', { label: 'Undo', run: () => { this.history = old; call('setHistory', $state.snapshot(old)); } });
+  }
+  // Copies playlists in. Copying again adds what is new and keeps your own changes.
+  async copyIn(fn) {
+    this.copying = { n: 0, of: 0 };
+    const r = await this.try(fn, 'Could not copy your playlists');
+    this.copying = null;
+    if (!r) return;
+    const all = [...this.playlists]; let songs = 0;
+    for (const p of r.lists) {
+      const i = all.findIndex((x) => x.id === p.id), had = new Set(all[i]?.tracks.map((t) => t.id)), fresh = p.tracks.filter((t) => !had.has(t.id));
+      songs += fresh.length;
+      if (i < 0) all.push(p); else if (fresh.length) all[i] = { ...all[i], tracks: [...all[i].tracks, ...fresh] };
+    }
+    this.savePlaylists(all);
+    this.toast(!r.lists.length ? 'There were no playlists to copy' : songs ? `Copied ${many(songs, 'song')} from ${many(r.lists.length, 'playlist')}` : 'Everything was already copied');
+    if (r.refused.length) this.toast(`Spotify would not share ${r.refused.slice(0, 3).join(', ')}${r.refused.length > 3 ? ` and ${r.refused.length - 3} more` : ''}`);
+  }
+  // Remembers which video a copied song turned out to be, in every playlist that has it.
+  found({ id, ref, cover, coverBig }) {
+    if (!this.playlists.some((p) => p.tracks.some((t) => t.id === id))) return;
+    this.savePlaylists(this.playlists.map((p) => (p.tracks.some((t) => t.id === id) ? { ...p, tracks: p.tracks.map((t) => (t.id === id ? Object.assign(t, { ref, cover, coverBig }) : t)) } : p)));
+  }
+  night(dark) {
+    const s = this.settings, name = dark ? s.nightTheme : s.dayTheme;
+    if (s.followWindows && THEMES[name] && (s.theme !== name || s.bg !== THEMES[name].bg)) this.set({ theme: name, ...THEMES[name] });
+  }
+  took(r) { // tracks and playlists opened from files
+    for (const p of r.playlists) {
+      this.newPlaylist(p.name, p.tracks);
+      this.toast(p.missing ? `Loaded ${p.name}. ${p.missing} files could not be found.` : `Loaded ${p.name}`);
+    }
+  }
+  get still() { return this.low || this.settings.motion === 'off'; }
+}
+export const app = new App();
+
+export async function boot() {
+  const b = await call('boot');
+  app.settings = { ...app.settings, ...b.settings };
+  app.tracks = b.tracks; app.playlists = b.playlists; app.low = b.lowPower; app.weak = b.weak; app.spotify = b.spotify; app.info = b; app.scan.on = b.scanning;
+  const on = window.toasti.on;
+  on('tracks', (l) => { const m = new Map(app.tracks.map((t) => [t.id, t])); for (const t of l) m.set(t.id, t); app.tracks = [...m.values()]; });
+  on('library', (l) => { app.tracks = l; });
+  on('scan', (s) => { Object.assign(app.scan, s); if (s.error) app.toast('Scan stopped. ' + s.error); });
+  on('lookup', (x) => { app.lookup = x; });
+  on('spotify', (v) => { app.spotify = v; app.spLists = []; });
+  let dark = b.night;
+  on('night', (v) => { dark = v; app.night(v); });
+  on('taken', (l) => { app.taken = l; });
+  on('copying', (x) => { app.copying = x; });
+  on('goto', (name, extra) => app.go(name, extra || {}));
+  app.update = b.update;
+  on('update', (u) => {
+    app.update = u;
+    const get = { label: 'Update', run: () => call('getUpdate') }, now = { label: 'Restart now', run: () => call('installUpdate') };
+    if (u.step === 'available') app.toast(`ToastiAudio ${u.version} is available`, get);
+    if (u.step === 'ready') app.toast(`ToastiAudio ${u.version} is ready. It installs when you close the app.`, now);
+    if (u.step === 'error' && u.asked) app.toast(u.error);
+  });
+  call('history').then((l) => { app.history = l; });
+  if (b.updatedFrom) app.toast(`Updated to ${b.version}`);
+  $effect.root(() => { $effect(() => { app.settings.followWindows; app.settings.dayTheme; app.settings.nightTheme; untrack(() => app.night(dark)); }); });
+  on('power', (v) => { app.low = v; });
+  $effect.root(() => { $effect(paint); });
+  if (b.spotify) call('spLists').then((l) => { app.spLists = l; }).catch(() => {});
+  return b;
+}
+
+function paint() {
+  const s = app.settings, r = document.documentElement, v = (k, x) => r.style.setProperty('--' + k, x);
+  const accent = (s.accentFromArt && app.artAccent) || s.accent;
+  v('bg', s.bg); v('panel', s.panel); v('text', s.text); v('accent', accent); v('on-accent', inkOn(accent));
+  v('link', contrast(accent, s.panel) >= 3 ? accent : mix(accent, s.text, 0.6));
+  v('font', `"${s.font.replace(/["\\]/g, '')}", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`);
+  v('size', s.fontSize + 'px'); v('r', s.radius + 'px'); v('row', { compact: 36, normal: 48, roomy: 60 }[s.density] + 'px');
+  v('dim', s.bgDim + '%'); v('blur', (app.low ? 0 : s.bgBlur) + 'px');
+  v('bg-image', s.bgImage ? `url("/media/image?p=${encodeURIComponent(s.bgImage)}")` : 'none');
+  r.dataset.motion = app.low && s.motion === 'full' ? 'subtle' : s.motion;
+  r.dataset.density = s.density; r.dataset.side = s.sidebarSide; r.dataset.low = app.low; r.dataset.image = !!s.bgImage;
+}
+export async function tint(url) {
+  if (!app.settings.accentFromArt || !url) { app.artAccent = null; return; }
+  app.artAccent = await accentFrom(url, app.settings.panel, app.settings.text).catch(() => null);
+}
+export const sorters = {
+  title: (a, b) => collator.compare(a.title, b.title), artist: (a, b) => collator.compare(a.artist, b.artist) || collator.compare(a.album, b.album) || a.disc - b.disc || a.no - b.no,
+  album: (a, b) => collator.compare(a.album, b.album) || a.disc - b.disc || a.no - b.no, duration: (a, b) => a.duration - b.duration, format: (a, b) => collator.compare(a.format, b.format), added: (a, b) => a.added - b.added,
+};

@@ -1,0 +1,53 @@
+<script module>
+  let tab = $state('yt'), text = $state({ yt: '', spotify: '', radio: '' }), results = $state.raw({}), busy = $state(false), url = $state(''), n = 0;
+</script>
+<script>
+  import { app } from '../lib/app.svelte.js';
+  import { player } from '../lib/player.svelte.js';
+  import { call } from '../lib/util.js';
+  import TrackList from '../parts/TrackList.svelte';
+  const tabs = { yt: 'YouTube Music', spotify: 'Spotify', radio: 'Radio' };
+  const r = $derived(results[tab]);
+  const run = { yt: (q) => call('ytSearch', q, app.settings.ytKind), spotify: (q) => call('spSearch', q), radio: (q) => call('radio', q, app.settings.radioOrder) };
+  async function search(e) {
+    e?.preventDefault();
+    const k = tab, q = text[k].trim(), id = ++n;
+    if (!q && k !== 'radio') return;
+    busy = true;
+    const got = await app.try(() => run[k](q), `${tabs[k]} search failed`);
+    if (id === n) busy = false;
+    if (got) results = { ...results, [k]: { ...got, q } };
+  }
+  async function open(e) {
+    e.preventDefault(); busy = true;
+    const got = await app.try(() => call('link', url), 'Could not open that link');
+    busy = false;
+    if (!got) return;
+    if (!got.tracks.length) return app.toast('That playlist has no songs that can be played');
+    if (got.name) app.go('group', { title: got.name, back: 'stream', tracks: got.tracks }); else player.play(got.tracks);
+    url = '';
+  }
+  async function openList(l) { busy = true; const g = await app.try(() => call('spList', l.id), 'Could not open that playlist'); busy = false; if (g) app.go('group', { title: g.name, back: 'stream', tracks: g.tracks }); }
+  $effect(() => { if (tab === 'spotify' && app.settings.spotifyPlayer === 'here') call('ytWarm'); });
+  $effect(() => { if (tab === 'radio' && !results.radio) search(); });
+</script>
+{#snippet header()}
+  <div class="top">
+    <h1>Streaming</h1>
+    <form onsubmit={open}><input type="text" bind:value={url} placeholder="Paste a YouTube, YouTube Music, Spotify or radio link" aria-label="Link" /><button disabled={!url.trim() || busy}>Open link</button></form>
+    <div class="tabs" role="tablist">{#each Object.entries(tabs) as [id, label] (id)}<button role="tab" aria-selected={tab === id} onclick={() => (tab = id)}>{label}</button>{/each}</div>
+    {#if tab === 'spotify' && !app.spotify}<div class="need"><p>Sign in with your own Spotify account to search it and see your playlists. ToastiAudio plays the songs, so the Spotify app can stay closed.</p><button class="main" onclick={() => (app.settings.spotifyClientId ? app.connectSpotify() : app.go('settings', { section: 'stream' }))}>{app.settings.spotifyClientId ? 'Connect Spotify' : 'Set up Spotify'}</button>{#if app.spWaiting}<p class="sub" role="status">Finish signing in in your browser.</p>{/if}</div>
+    {:else}<form onsubmit={search}><input type="search" bind:value={text[tab]} placeholder={tab === 'radio' ? 'Station name' : `Search ${tabs[tab]}`} aria-label="Search {tabs[tab]}" /><button class="main" disabled={busy}>Search</button></form>{/if}
+    {#if busy}<p class="sub" role="status">Looking…</p>{:else if r && !r.tracks.length && !r.lists?.length}<p class="sub">Nothing found for "{r.q}".</p>{/if}
+    {#if r?.lists?.length}<div class="lists">{#each r.lists as l (l.id)}<button onclick={() => openList(l)} title="Playlist by {l.by}">{l.name}</button>{/each}</div>{/if}
+  </div>
+{/snippet}
+{#key tab}<TrackList tracks={r?.tracks || []} {header} />{/key}
+<style>
+  .top { padding: 18px 20px 10px; display: grid; gap: 14px; }
+  form { display: flex; gap: 8px; max-width: 640px; } form input { flex: 1; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+  .tabs button { background: none; border-radius: 0; padding: 7px 14px; border-bottom: 3px solid transparent; } .tabs button[aria-selected='true'] { border-color: var(--accent); font-weight: 600; }
+  .need { background: var(--panel); border-radius: var(--r); padding: 16px 18px; max-width: 640px; display: grid; gap: 12px; justify-items: start; }
+  .lists { display: flex; flex-wrap: wrap; gap: 6px; }
+</style>

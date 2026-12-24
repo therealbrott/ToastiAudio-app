@@ -1,0 +1,32 @@
+appId: io.toasti.audio
+productName: ToastiAudio
+directories:
+  output: release
+  buildResources: build
+files:
+  - src/main/**
+  - src/shared/**
+  - src/remote/**
+  - dist-ui/**
+  - build/*.png
+  - build/private.json
+  - package.json
+  - "!src/main/make-icons.cjs"
+  - "!**/*.map"
+asarUnpack:
+  - node_modules/ffmpeg-static/ffmpeg.exe
+electronLanguages: [en-US]
+npmRebuild: false
+win:
+  target: nsis
+  icon: build/icon.ico
+nsis:
+  oneClick: true
+  perMachine: false
+  include: build/installer.nsh
+  artifactName: ToastiAudio-Setup-${version}.exe
+publish:
+  provider: github
+  owner: therealbrott
+  repo: ToastiAudio-app
+  releaseType: release

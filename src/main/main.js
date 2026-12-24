@@ -1,0 +1,420 @@
+import { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, protocol, Notification, powerSaveBlocker, screen, session, shell, desktopCapturer } from 'electron';
+import { Worker } from 'node:worker_threads';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { JsonFile } from './store.js';
+import { DEFAULTS, LOOK_KEYS, cleanSettings } from '../shared/settings.js';
+import { isAudio, isPlaylist } from './formats.js';
+import { readTrack } from './tags.js';
+import { clearCache, cover, forgetArt, handleMedia, initMedia } from './media.js';
+import { findAlbums } from './albums.js';
+import { loadPlaylist, toM3u } from './playlists.js';
+import * as lyrics from './lyrics.js';
+import * as spotify from './spotify.js';
+import * as youtube from './youtube.js';
+import * as remote from './remote.js';
+import * as importer from './importer.js';
+import * as updates from './updates.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(here, '..', '..');
+if (process.env.TOASTI_DATA) app.setPath('userData', process.env.TOASTI_DATA);
+const data = app.getPath('userData');
+app.setAppUserModelId('io.toasti.audio');
+
+const settings = new JsonFile(path.join(data, 'settings.json'), {});
+settings.data = { ...structuredClone(DEFAULTS), ...cleanSettings(settings.data) };
+const library = new JsonFile(path.join(data, 'library.json'), { tracks: [], skipped: [] });
+const lists = new JsonFile(path.join(data, 'playlists.json'), []);
+const queue = new JsonFile(path.join(data, 'queue.json'), null);
+const secrets = new JsonFile(path.join(data, 'spotify.json'), {});
+const pairing = new JsonFile(path.join(data, 'remote.json'), {});
+const found = new JsonFile(path.join(data, 'youtube-matches.json'), {});
+const memo = new JsonFile(path.join(data, 'window.json'), {});
+const played = new JsonFile(path.join(data, 'history.json'), []);
+const files = [played, found, memo, settings, library, lists, queue, secrets, pairing];
+const S = () => settings.data;
+// A copy built for one person can carry their Spotify Client ID. The public build has no such file.
+if (!S().spotifyClientId) try { const own = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'private.json'), 'utf8')); if (/^[0-9a-f]{32}$/.test(own.spotifyClientId)) { S().spotifyClientId = own.spotifyClientId; settings.save(); } } catch {}
+const weak = os.cpus().length <= 4 || os.totalmem() < 7e9;
+const lowPower = () => S().performance === 'on' || (S().performance === 'auto' && weak);
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'toasti', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, codeCache: true } }]);
+if (!S().gpu) app.disableHardwareAcceleration();
+if (!app.requestSingleInstanceLock()) app.quit();
+
+let win, tray, mini = false, quitting = false, ytPort = 0, scanning = null, toOpen = [];
+const send = (name, ...a) => { if (win && !win.isDestroyed()) win.webContents.send(name, ...a); };
+const icon = () => nativeImage.createFromPath(path.join(ROOT, 'build', 'icon.png'));
+const byPath = () => new Map(library.data.tracks.map((t) => [t.path, t]));
+
+function scan() {
+  if (scanning) return;
+  const folders = S().folders;
+  const known = Object.create(null);
+  for (const [f, m, d] of library.data.skipped || []) known[f] = [m, d, false];
+  for (const t of library.data.tracks) known[t.path] = [t.mtime, t.duration, true];
+  scanning = new Worker(new URL('./scan-worker.js', import.meta.url), { workerData: { job: 'scan', folders, minSeconds: S().minSeconds, known } });
+  send('scan', { on: true, done: 0 });
+  const map = byPath();
+  const finish = (error) => { scanning = null; send('scan', { on: false, error }); };
+  scanning.on('message', (m) => {
+    if (m.type === 'batch') {
+      for (const t of m.tracks) { t.added = map.get(t.path)?.added || t.added; map.set(t.path, t); }
+      send('tracks', m.tracks); send('scan', { on: true, done: m.done });
+    } else if (m.type === 'done') {
+      const seen = new Set(m.seen), under = (p, f) => p.startsWith(f.endsWith(path.sep) ? f : f + path.sep);
+      // Tracks on an unplugged drive stay in the library.
+      const tracks = [...map.values()].filter((t) => seen.has(t.path) || (folders.some((f) => under(t.path, f)) && !m.reachable.some((f) => under(t.path, f))));
+      const skip = new Map((library.data.skipped || []).map((x) => [x[0], x])); for (const x of m.skipped) skip.set(x[0], x);
+      library.set({ tracks, skipped: [...skip.values()] });
+      send('library', tracks); finish(); lookup();
+    }
+  });
+  scanning.on('error', (e) => finish(e.message));
+}
+
+function lookup() {
+  if (!S().findAlbums) return;
+  findAlbums({
+    tracks: library.data.tracks, enabled: () => S().findAlbums && !quitting, onSave: () => library.save(), onProgress: (n, of) => send('lookup', { n, of }),
+    onFound: async (l) => { await Promise.all(l.map((t) => forgetArt(t.path))); send('tracks', l); },
+  }).catch(() => {});
+}
+
+async function expand(paths) {
+  const out = [], known = byPath(), found = [];
+  const add = async (p, depth) => {
+    const st = await fsp.stat(p).catch(() => null);
+    if (!st) return;
+    if (st.isDirectory()) { if (depth < 8) for (const n of (await fsp.readdir(p)).sort(new Intl.Collator(undefined, { numeric: true }).compare)) await add(path.join(p, n), depth + 1); }
+    else if (isAudio(p)) out.push(known.get(p) || await readTrack(p, st));
+    else if (isPlaylist(p) && depth === 0) found.push(await loadPlaylist(p, known));
+  };
+  for (const p of paths.slice(0, 500)) await add(p, 0);
+  return { tracks: out, playlists: found };
+}
+
+// Spotify songs become your own files or YouTube Music songs, so the Spotify app can stay closed.
+const swap = (tracks) => importer.build([{ name: 'x', songs: tracks }], library.data.tracks, found.data, true).lists[0].tracks;
+const inside = (r) => { if (S().spotifyPlayer !== 'here') return r; youtube.warm(); return { ...r, tracks: swap(r.tracks) }; };
+
+async function link(url) {
+  let u; try { u = new URL(url.trim()); } catch { throw new Error('That does not look like a link'); }
+  const h = u.hostname.replace(/^www\.|^m\./, '');
+  if (h === 'open.spotify.com' || u.protocol === 'spotify:') {
+    const [, kind, id] = /(track|playlist|album)[/:](\w+)/.exec(url) || [];
+    if (kind === 'track') return inside({ tracks: [await spotify.single(id)].filter(Boolean) });
+    if (kind === 'playlist') return inside(await spotify.playlist(id));
+    if (kind === 'album') return inside(await spotify.album(id));
+    throw new Error('ToastiAudio can open Spotify songs, albums and playlists');
+  }
+  if (h === 'youtube.com' || h === 'music.youtube.com' || h === 'youtu.be') {
+    const list = u.searchParams.get('list'), id = h === 'youtu.be' ? u.pathname.slice(1) : u.searchParams.get('v') || /\/(?:shorts|live|embed)\/([\w-]{11})/.exec(u.pathname)?.[1];
+    if (list && !(id && /^RD/.test(list))) return youtube.playlist(list);
+    if (/^[\w-]{11}$/.test(id || '')) return { tracks: [await youtube.single(id)] };
+    throw new Error('ToastiAudio can open YouTube videos and playlists');
+  }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('Only web links can be opened');
+  return { tracks: [{ id: 'u:' + u.href, src: 'url', url: u.href, title: decodeURIComponent(u.pathname.split('/').pop() || u.hostname), artist: u.hostname, duration: 0 }] };
+}
+
+async function radio(q, order) {
+  const by = ['clickcount', 'votes', 'bitrate'].includes(order) ? order : 'clickcount';
+  let last;
+  for (const host of ['de1', 'de2', 'fi1']) {
+    try {
+      const r = await fetch(`https://${host}.api.radio-browser.info/json/stations/search?` + new URLSearchParams({ name: q, order: by, reverse: 'true', hidebroken: 'true', limit: '60' }), { headers: { 'User-Agent': 'ToastiAudio/0.1' }, signal: AbortSignal.timeout(8000) });
+      if (!r.ok) throw new Error('Radio directory answered ' + r.status);
+      return { lists: [], tracks: (await r.json()).map((s) => ({ id: 'u:' + s.stationuuid, src: 'url', live: true, hls: !!s.hls, url: s.url_resolved || s.url, title: s.name.trim(), artist: [s.country, s.tags?.split(',').slice(0, 2).join(', ')].filter(Boolean).join(' · '), album: '', duration: 0, cover: /^https:/.test(s.favicon) ? s.favicon : '', bitrate: s.bitrate })) };
+    } catch (e) { last = e; }
+  }
+  throw last;
+}
+
+async function syncRemote() {
+  if (!S().remoteOn) return remote.stopRemote();
+  if (!pairing.data.token) pairing.set({ token: remote.newToken() });
+  const get = (id) => library.data.tracks.find((t) => t.id === id);
+  await remote.startRemote({
+    page: path.join(ROOT, 'src', 'remote', 'index.html'), port: +S().remotePort, tok: pairing.data.token, host: process.env.TOASTI_REMOTE_HOST,
+    onCommand: (cmd, value) => { if (cmd === 'play' || cmd === 'queue') { const t = get(value); if (t) send('remote', cmd, t); } else send('remote', cmd, value); },
+    onSearch: (q) => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return w.length ? library.data.tracks.filter((t) => { const s = `${t.title} ${t.artist} ${t.album}`.toLowerCase(); return w.every((x) => s.includes(x)); }).slice(0, 60).map(({ id, title, artist, duration }) => ({ id, title, artist, duration })) : []; },
+    onCover: (id) => { const p = String(id || '').slice(2); return String(id).startsWith('f:') && isAudio(p) && (get(id) || (queue.data?.tracks || []).some((t) => t.id === id)) ? cover(p, 640) : null; },
+  });
+}
+
+const KEYS = { keyToggle: 'toggle', keyNext: 'next', keyPrev: 'prev', keyLouder: 'louder', keyQuieter: 'quieter', keyShow: 'show' };
+function hotkeys(on = true) {
+  globalShortcut.unregisterAll();
+  const taken = [];
+  if (on && S().globalKeys) for (const [k, c] of Object.entries(KEYS)) {
+    if (!S()[k]) continue;
+    let ok = false; try { ok = globalShortcut.register(S()[k], () => (c === 'show' ? (win.isVisible() && !win.isMinimized() && win.isFocused() ? win.hide() : showWindow()) : send('remote', c))); } catch {}
+    if (!ok) taken.push(k);
+  }
+  if (on) send('taken', taken);
+}
+function showWindow() { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+let hinted = false;
+function toTray() {
+  win.hide();
+  if (!hinted && !memo.data.hinted) { hinted = true; memo.set({ ...memo.data, hinted: true }); tray?.displayBalloon({ title: 'ToastiAudio is still open', content: 'Find it in the tray. Right-click it to quit.', icon: icon() }); }
+}
+function keepBounds() { if (!mini && !win.isMinimized() && !win.isFullScreen() && S().rememberWindow) memo.set({ ...memo.data, max: win.isMaximized(), bounds: win.getNormalBounds() }); }
+function lastBounds() {
+  const b = memo.data.bounds;
+  if (!S().rememberWindow || !b) return {};
+  // A screen that is no longer plugged in would leave the window out of reach.
+  const seen = screen.getAllDisplays().some(({ workArea: w }) => b.x + b.width > w.x + 80 && b.x < w.x + w.width - 80 && b.y >= w.y - 10 && b.y < w.y + w.height - 60);
+  return seen ? b : { width: b.width, height: b.height };
+}
+let noted = '', awake = null;
+async function songChanged(t) {
+  const key = t ? t.id : ''; if (key === noted) return; noted = key;
+  if (!t || !S().songNotify || (win.isVisible() && win.isFocused())) return;
+  const art = t.path && isAudio(t.path) ? await cover(t.path, 320).catch(() => null) : null;
+  if (key !== noted) return;
+  const n = new Notification({ title: t.title, body: [t.artist, t.album].filter(Boolean).join(' · '), icon: art ? nativeImage.createFromPath(art) : icon(), silent: true });
+  n.on('click', showWindow); n.show();
+}
+function trayMenu(title) {
+  const go = (c) => () => send('remote', c), u = updates.updateState();
+  tray?.setContextMenu(Menu.buildFromTemplate([
+    ...(title ? [{ label: title.slice(0, 60).replaceAll('&', '&&'), enabled: false }, { type: 'separator' }] : []),
+    { label: isPlaying ? 'Pause' : 'Play', click: go('toggle') }, { label: 'Next', click: go('next') }, { label: 'Previous', click: go('prev') }, { type: 'separator' },
+    { label: 'Open ToastiAudio', click: showWindow }, { label: 'Settings', click: () => { showWindow(); send('goto', 'settings'); } },
+    u.step === 'ready' ? { label: `Restart to update to ${u.version}`, click: () => updates.install() } : { label: 'Check for updates', click: () => { showWindow(); send('goto', 'settings', { section: 'updates' }); try { updates.check(true); } catch {} } },
+    { type: 'separator' }, { label: 'Quit', click: () => { quitting = true; app.quit(); } },
+  ]));
+}
+const folderSize = async (d) => { let n = 0; for (const e of await fsp.readdir(d, { withFileTypes: true }).catch(() => [])) n += e.isDirectory() ? await folderSize(path.join(d, e.name)) : (await fsp.stat(path.join(d, e.name)).catch(() => ({ size: 0 }))).size; return n; };
+
+function applySystem(changed) {
+  const s = S(), has = (k) => !changed || k in changed;
+  if (changed && has('taskbarControls')) thumbs();
+  if (changed && has('taskbarProgress') && !s.taskbarProgress) win.setProgressBar(-1);
+  if (has('alwaysOnTop')) win.setAlwaysOnTop(s.alwaysOnTop);
+  if (has('zoom')) win.webContents.setZoomFactor(s.zoom / 100);
+  if ((has('startWithWindows') || has('startInTray')) && app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.startWithWindows, args: s.startInTray ? ['--tray'] : [] });
+  if (!changed || Object.keys(changed).some((k) => k === 'globalKeys' || k in KEYS)) hotkeys();
+  if (has('followWindows') && s.followWindows) { nativeTheme.themeSource = 'system'; send('night', nativeTheme.shouldUseDarkColors); }
+  if (has('bg') || has('text') || has('followWindows')) {
+    const n = parseInt(s.bg.slice(1), 16), light = ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140;
+    if (!s.followWindows) nativeTheme.themeSource = light ? 'light' : 'dark';
+    win.setBackgroundColor(s.bg);
+    try { win.setTitleBarOverlay({ color: '#00000000', symbolColor: s.text, height: 40 }); } catch {}
+  }
+}
+
+const calls = {
+  boot: () => ({ settings: S(), playlists: lists.data, tracks: library.data.tracks, queue: S().remember || S().rememberSong ? queue.data : null, weak, lowPower: lowPower(), version: app.getVersion(), ytPort, spotify: spotify.connected(), redirect: spotify.REDIRECT, scanning: !!scanning, night: nativeTheme.shouldUseDarkColors, update: updates.updateState(), updatedFrom }),
+  ready: () => { const f = toOpen; toOpen = []; if (f.length) openFiles(f); if (S().scanOnStart && S().folders.length) scan(); else lookup(); },
+  set: async (patch) => {
+    const c = cleanSettings(patch);
+    settings.data = { ...S(), ...c }; settings.save();
+    applySystem(c);
+    if (c.findAlbums) lookup();
+    if ('performance' in c) send('power', lowPower());
+    if ('remoteOn' in c || 'remotePort' in c) try { await syncRemote(); } catch (e) {
+      settings.data.remoteOn = false; settings.save();
+      throw new Error(e.code === 'EADDRINUSE' ? 'Another program is using that port. Pick a different one.' : e.message);
+    }
+    return c;
+  },
+  resetSettings: () => { settings.set({ ...structuredClone(DEFAULTS), folders: S().folders, spotifyClientId: S().spotifyClientId }); applySystem(); syncRemote(); send('power', lowPower()); return S(); },
+  savePlaylists: (l) => { if (Array.isArray(l)) lists.set(l); },
+  saveQueue: (q) => queue.set(q),
+  heard: (t) => { if (S().history && t?.id) played.set([{ ...t, at: Date.now() }, ...played.data].slice(0, 1000)); },
+  history: () => { const m = new Map(library.data.tracks.map((t) => [t.id, t])); return played.data.map((t) => (m.has(t.id) ? { ...m.get(t.id), at: t.at } : t)); },
+  setHistory: (l) => { if (Array.isArray(l)) played.set(l.slice(0, 1000)); },
+  scan: () => scan(),
+  lookAgain: () => { for (const t of library.data.tracks) delete t.looked; lookup(); },
+  setDuration: (id, d) => { const t = library.data.tracks.find((x) => x.id === id); if (t && !t.duration && d > 0) { t.duration = d; library.save(); } },
+  pickFolder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory', 'multiSelections'] })).filePaths,
+  pickFiles: async () => { const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] }); return r.canceled ? null : expand(r.filePaths); },
+  pickImage: async () => (await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }] })).filePaths[0] || null,
+  expand: (paths) => expand(paths),
+  discover: () => new Promise((ok, no) => {
+    const roots = 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) => l + ':\\').filter((r) => fs.existsSync(r)).flatMap((r) => (r === 'C:\\' ? [os.homedir()] : [r]));
+    const w = new Worker(new URL('./scan-worker.js', import.meta.url), { workerData: { job: 'discover', roots } });
+    w.on('message', (m) => { if (m.type === 'found') { ok(m.folders); w.terminate(); } else send('discover', m.dir); });
+    w.on('error', no);
+  }),
+  exportPlaylist: async (name, tracks) => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: name.replace(/[<>:"/\\|?*]/g, '_') + '.m3u8', filters: [{ name: 'Playlist', extensions: ['m3u8'] }] });
+    if (!r.canceled) await fsp.writeFile(r.filePath, toM3u(tracks)); return !r.canceled;
+  },
+  exportTheme: async () => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: 'my theme.toasti.json', filters: [{ name: 'ToastiAudio theme', extensions: ['json'] }] });
+    if (!r.canceled) await fsp.writeFile(r.filePath, JSON.stringify({ toastiTheme: 1, ...Object.fromEntries(LOOK_KEYS.map((k) => [k, S()[k]])) }, null, 2)); return !r.canceled;
+  },
+  importTheme: async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'ToastiAudio theme', extensions: ['json'] }] });
+    if (r.canceled) return null;
+    let j; try { j = JSON.parse(await fsp.readFile(r.filePaths[0], 'utf8')); } catch { throw new Error('That file is not a ToastiAudio theme'); }
+    if (!j.toastiTheme) throw new Error('That file is not a ToastiAudio theme');
+    return cleanSettings(Object.fromEntries(LOOK_KEYS.filter((k) => k in j).map((k) => [k, j[k]])));
+  },
+  exportAll: async () => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: 'ToastiAudio backup.json', filters: [{ name: 'ToastiAudio backup', extensions: ['json'] }] });
+    if (!r.canceled) await fsp.writeFile(r.filePath, JSON.stringify({ toastiBackup: 1, settings: S(), playlists: lists.data })); return !r.canceled;
+  },
+  importAll: async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'ToastiAudio backup', extensions: ['json'] }] });
+    if (r.canceled) return null;
+    let j; try { j = JSON.parse(await fsp.readFile(r.filePaths[0], 'utf8')); } catch {}
+    if (!j?.toastiBackup) throw new Error('That file is not a ToastiAudio backup');
+    const ok = (t) => t && typeof t.id === 'string' && typeof t.title === 'string' && (t.src === 'local' ? isAudio(t.path) : t.src === 'url' ? /^https?:/.test(t.url) : ['yt', 'spotify'].includes(t.src));
+    return { settings: cleanSettings(j.settings), playlists: (Array.isArray(j.playlists) ? j.playlists : []).filter((p) => typeof p?.id === 'string' && typeof p.name === 'string' && Array.isArray(p.tracks)).map((p) => ({ id: p.id, name: p.name, tracks: p.tracks.filter(ok) })) };
+  },
+  spImport: async () => { const r = await spotify.everything((n, of) => send('copying', { n, of })); return { ...importer.build(r.lists, library.data.tracks, found.data), refused: r.refused }; },
+  fileImport: async (paths) => {
+    if (!paths) { const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Spotify data', extensions: ['zip', 'json'] }] }); if (r.canceled) return null; paths = r.filePaths; }
+    return { ...importer.build(await importer.readFiles(paths), library.data.tracks, found.data), refused: [] };
+  },
+  ytWarm: () => youtube.warm(),
+  similar: async (t) => { const id = t.src === 'yt' && t.ref ? t.ref : await calls.ytFind({ id: t.id, title: t.title, artist: t.artist, duration: t.duration }); return id ? youtube.similar(id) : []; },
+  ytFind: async (t) => {
+    if (found.data[t.id]) return found.data[t.id];
+    const hit = importer.choose(t, (await youtube.search(`${t.artist} ${t.title}`, 'song')).tracks) || importer.choose(t, (await youtube.search(`${t.artist} ${t.title}`, 'video')).tracks);
+    if (hit) { found.data[t.id] = hit.ref; found.save(); }
+    return hit?.ref || null;
+  },
+  checkUpdate: () => updates.check(true), getUpdate: () => updates.download(), installUpdate: () => { quitting = true; updates.install(); },
+  pauseKeys: (off) => hotkeys(!off),
+  storage: () => folderSize(path.join(data, 'media-cache')),
+  openData: () => shell.openPath(data),
+  defaultApps: () => shell.openExternal('ms-settings:defaultapps?registeredAppUser=ToastiAudio'),
+  screenOn: (on) => { if (on && awake === null) awake = powerSaveBlocker.start('prevent-display-sleep'); if (!on && awake !== null) { powerSaveBlocker.stop(awake); awake = null; } },
+  reveal: (p) => { if (isAudio(p)) shell.showItemInFolder(p); },
+  openLink: (u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); },
+  link, radio,
+  ytSearch: (q, kind) => youtube.search(q, kind),
+  spLogin: () => spotify.login(), spLogout: () => spotify.logout(), spSearch: async (q) => inside(await spotify.search(q)), spSwap: (t) => swap([t])[0], spLists: () => spotify.playlists(),
+  spList: async (id) => inside(await spotify.playlist(id)), spPlay: (r, ms) => spotify.play(r, ms), spPause: () => spotify.pause(), spResume: () => spotify.resume(),
+  spSeek: (s) => spotify.seek(s), spVolume: (v) => spotify.volume(v), spState: () => spotify.state(),
+  lyrics: (t) => (S().lyrics === 'off' ? null : lyrics.getLyrics(t, S().lyrics, S().lyricsSave)),
+  setLyrics: (t, text) => lyrics.setLyrics(t, text),
+  pickLyrics: async (t) => { const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Lyrics', extensions: ['lrc', 'txt'] }] }); if (r.canceled) return false; await lyrics.setLyrics(t, await fsp.readFile(r.filePaths[0], 'utf8')); return true; },
+  getCaptions: (t) => lyrics.getCaptions(t), setCaptions: (t, d) => lyrics.setCaptions(t, d),
+  clearCache: () => clearCache(),
+  remoteInfo: async () => {
+    if (!remote.remoteRunning()) return null;
+    const { default: QR } = await import('qrcode');
+    return Promise.all(remote.addresses().slice(0, 3).map(async (ip) => ({ ip, url: remote.remoteUrl(ip), qr: await QR.toDataURL(remote.remoteUrl(ip), { margin: 2, width: 260 }) })));
+  },
+  remoteReset: async () => { pairing.set({ token: remote.newToken() }); await syncRemote(); },
+  remoteState: (s) => remote.pushState(s),
+  playing: (on, title, t) => { win.setTitle(title ? `${title} · ToastiAudio` : 'ToastiAudio'); tray?.setToolTip((title || 'ToastiAudio').slice(0, 120)); thumbs(on); nowTitle = title; trayMenu(title); if (on) songChanged(t); },
+  progress: (p, paused) => { if (S().taskbarProgress) win.setProgressBar(p > 0 && p <= 1 ? p : -1, { mode: paused ? 'paused' : 'normal' }); },
+  mini: (on) => {
+    mini = on;
+    if (on) { win.setMinimumSize(320, 120); win.normalBounds = win.getBounds(); win.setSize(420, 132); win.setAlwaysOnTop(true); }
+    else { win.setMinimumSize(780, 520); if (win.normalBounds) win.setBounds(win.normalBounds); win.setAlwaysOnTop(S().alwaysOnTop); }
+  },
+  fullscreen: () => win.setFullScreen(!win.isFullScreen()),
+  restart: () => { quitting = true; app.relaunch(); app.quit(); },
+};
+
+async function openFiles(paths) { const r = await expand(paths).catch(() => null); if (r) send('open', r); }
+const fromArgs = (argv) => argv.slice(1).filter((a) => !a.startsWith('-') && (isAudio(a) || isPlaylist(a)) && fs.existsSync(a));
+
+let thumbIcons, isPlaying = false, nowTitle = '';
+function thumbs(on = isPlaying) {
+  isPlaying = on;
+  if (process.platform !== 'win32' || !win || win.isDestroyed()) return;
+  if (!S().taskbarControls) return win.setThumbarButtons([]);
+  thumbIcons ||= Object.fromEntries(['prev', 'play', 'pause', 'next'].map((n) => [n, nativeImage.createFromPath(path.join(ROOT, 'build', n + '.png'))]));
+  return win.setThumbarButtons([['Previous', 'prev', 'prev'], [on ? 'Pause' : 'Play', on ? 'pause' : 'play', 'toggle'], ['Next', 'next', 'next']].map(([tooltip, i, c]) => ({ tooltip, icon: thumbIcons[i], click: () => send('remote', c) })));
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1240, height: 800, ...lastBounds(), minWidth: 780, minHeight: 520, show: false, icon: icon(), backgroundColor: S().bg, title: 'ToastiAudio',
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: S().text, height: 40 },
+    webPreferences: { preload: path.join(here, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: true, spellcheck: false },
+  });
+  Menu.setApplicationMenu(null);
+  win.once('ready-to-show', () => {
+    if (process.argv.includes('--tray')) return;
+    if (S().rememberWindow && memo.data.max) win.maximize();
+    process.env.TOASTI_DATA ? win.showInactive() : win.show();
+  });
+  let boundsTimer; const later = () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(() => { if (!win.isDestroyed()) keepBounds(); }, 500); };
+  win.on('resize', later); win.on('move', later);
+  win.on('minimize', () => { if (S().minimizeToTray && tray) toTray(); });
+  win.on('close', (e) => { if (!quitting && S().closeToTray) {
+    e.preventDefault(); toTray();
+  } });
+  win.on('show', () => thumbs()); // Windows forgets taskbar buttons while the window is hidden
+  win.webContents.on('did-finish-load', () => applySystem());
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('before-input-event', (_e, i) => { if (!app.isPackaged && i.key === 'F12' && i.type === 'keyDown') win.webContents.toggleDevTools(); });
+  win.loadURL('toasti://app/index.html');
+}
+
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', wasm: 'application/wasm', json: 'application/json', woff2: 'font/woff2' };
+app.on('second-instance', (_e, argv) => { if (win && !win.isDestroyed()) showWindow(); const f = fromArgs(argv); if (f.length) openFiles(f); });
+app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => { quitting = true; for (const f of files) try { f.flush(); } catch {} });
+app.on('will-quit', () => globalShortcut.unregisterAll());
+
+let updatedFrom = null;
+app.whenReady().then(async () => {
+  if (memo.data.version !== app.getVersion()) { updatedFrom = memo.data.version || null; memo.set({ ...memo.data, version: app.getVersion() }); }
+  initMedia(path.join(data, 'media-cache'), () => S().cacheMB, (file) => library.data.tracks.find((t) => t.path === file)?.artUrl);
+  await lyrics.initLyrics(path.join(data, 'lyrics'));
+  spotify.initSpotify(secrets, () => S().spotifyClientId.trim(), () => send('spotify', false));
+  toOpen = fromArgs(process.argv);
+
+  const ui = path.join(ROOT, 'dist-ui');
+  protocol.handle('toasti', async (req) => {
+    const url = new URL(req.url);
+    if (url.hostname !== 'app') return new Response(null, { status: 404 });
+    try {
+      if (url.pathname.startsWith('/media/')) return await handleMedia(url, req);
+      const file = path.join(ui, path.normalize(decodeURIComponent(url.pathname)));
+      if (!file.startsWith(ui + path.sep)) return new Response(null, { status: 403 });
+      return new Response(await fsp.readFile(file), { headers: { 'Content-Type': TYPES[file.split('.').pop()] || 'application/octet-stream' } });
+    } catch (e) { return new Response(String(e?.message || e), { status: e?.code === 'ENOENT' ? 404 : 500 }); }
+  });
+
+  // YouTube's player needs a normal web page around it, so one is served on this PC only.
+  const page = await fsp.readFile(path.join(here, 'yt.html'));
+  const s = http.createServer((q, r) => (q.url === '/yt' ? r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page) : r.writeHead(404).end()));
+  await new Promise((r) => s.listen(0, '127.0.0.1', r));
+  ytPort = s.address().port;
+
+  // YouTube asks desktop apps to name themselves with their app id in the Referer.
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube.com/embed/*'] }, (d, cb) => cb({ requestHeaders: { ...d.requestHeaders, Referer: 'https://io.toasti.audio/' } }));
+
+  const allow = new Set(['media', 'display-capture', 'local-fonts', 'speaker-selection', 'fullscreen', 'background-sync']);
+  const mine = (u) => { try { return new URL(u).protocol === 'toasti:'; } catch { return false; } };
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d) => cb(allow.has(perm) && (mine(d.requestingUrl) || perm === 'fullscreen')));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm, origin) => allow.has(perm) && mine(origin));
+  session.defaultSession.setDisplayMediaRequestHandler(async (r, cb) => {
+    if (!S().loopback) return cb({});
+    const [screen] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
+    cb({ video: screen, audio: 'loopback' });
+  });
+
+  ipcMain.handle('call', async (e, name, args) => {
+    if (!mine(e.senderFrame?.url) || !Object.hasOwn(calls, name)) return { error: 'Not allowed' };
+    try { return { value: await calls[name](...args) }; } catch (err) { return { error: err?.message || String(err) }; }
+  });
+
+  createWindow();
+  tray = new Tray(icon().resize({ width: 16, height: 16, quality: 'best' }));
+  tray.setToolTip('ToastiAudio');
+  tray.on('click', () => (win.isVisible() && !win.isMinimized() ? toTray() : showWindow()));
+  nativeTheme.on('updated', () => { if (S().followWindows) send('night', nativeTheme.shouldUseDarkColors); });
+  trayMenu();
+  updates.initUpdates(() => S().updates, (u) => { send('update', u); trayMenu(nowTitle); });
+  syncRemote().catch(() => {});
+});
