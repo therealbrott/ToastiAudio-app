@@ -237,7 +237,7 @@ class Player {
       shuffle: () => this.setShuffle(!app.settings.shuffle), repeat: () => this.cycleRepeat(), jump: () => Number.isInteger(v) && this.jump(v), play: () => { this.playNext([v]); if (this.track !== v) this.next(); }, queue: () => this.add([v]) })[c]?.();
   }
 
-  #toYt(m) { this.frame?.contentWindow ? this.frame.contentWindow.postMessage(m, '*') : (this.ytWait ||= []).push(m); }
+  #toYt(m) { this.frame?.contentWindow ? this.frame.contentWindow.postMessage(m, new URL(this.frame.src).origin) : (this.ytWait ||= []).push(m); }
   attach(frame) {
     frame.addEventListener('load', () => { this.frame = frame; const w = this.ytWait || []; this.ytWait = null; w.forEach((m) => this.#toYt(m)); }, { once: true });
   }

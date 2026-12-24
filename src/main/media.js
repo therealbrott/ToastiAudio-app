@@ -7,6 +7,11 @@ import { Readable } from 'node:stream';
 import { nativeImage, net } from 'electron';
 import ffmpegStatic from 'ffmpeg-static';
 import { MIME, extOf, isAudio } from './formats.js';
+import { localOk } from './safe.js';
+
+// ffmpeg goes by content, not by name. Formats that can point at other files or addresses are left out on purpose.
+const FORMATS = 'aac,ac3,eac3,adx,aea,aiff,alaw,amr,amrnb,amrwb,ape,asf,asf_o,au,caf,dsf,dts,dtshd,flac,gsm,iff,libgme,libopenmpt,matroska,mlp,mov,mp3,mpc,mpc8,mpeg,ogg,oma,rm,shn,tak,truehd,tta,voc,w64,wav,wv';
+const input = (file) => ['-format_whitelist', FORMATS, '-protocol_whitelist', 'file', '-i', 'file:' + file];
 
 const FFMPEG = ffmpegStatic.replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
 const hash = (s) => createHash('sha1').update(s).digest('hex');
@@ -55,7 +60,7 @@ export async function decoded(file) {
   if (!jobs.has(out)) {
     jobs.set(out, (async () => {
       try {
-        await ffmpeg(['-y', '-i', file, '-vn', '-map', '0:a:0', '-ac', '2', '-c:a', 'flac', '-compression_level', '0', '-f', 'flac', out + '.part']).finished;
+        await ffmpeg(['-y', ...input(file), '-vn', '-map', '0:a:0', '-ac', '2', '-c:a', 'flac', '-compression_level', '0', '-f', 'flac', out + '.part']).finished;
         await fsp.rename(out + '.part', out);
         trimAudioCache(out).catch(() => {});
         return out;
@@ -107,6 +112,7 @@ async function limited(fn) {
 
 // Returns a cached, resized JPEG path, or null when the file has no art.
 export async function cover(file, size) {
+  if (!localOk(file)) return null;
   const base = path.join(cacheDir, 'covers', `${hash(file)}-${size}`);
   if (fs.existsSync(base + '.jpg')) return base + '.jpg';
   if (fs.existsSync(base + '.none')) return null;
@@ -130,6 +136,7 @@ export async function clearCache() {
 
 export async function handleMedia(url, req) {
   const p = url.searchParams.get('p') || '';
+  if (url.pathname !== '/media/stream' && !localOk(p)) return new Response(null, { status: 403 });
   switch (url.pathname) {
     case '/media/file':
       if (!isAudio(p)) return new Response(null, { status: 403 });
@@ -148,7 +155,7 @@ export async function handleMedia(url, req) {
     }
     case '/media/pcm': { // 16 kHz mono floats for captions
       if (!isAudio(p)) return new Response(null, { status: 403 });
-      const proc = ffmpeg(['-i', p, '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', 'pipe:1'], { stdout: true });
+      const proc = ffmpeg([...input(p), '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', 'pipe:1'], { stdout: true });
       return new Response(Readable.toWeb(proc.stdout), { headers: { 'Content-Type': 'application/octet-stream' } });
     }
     case '/media/stream': { // same-origin proxy so the equaliser works on radio
@@ -158,7 +165,11 @@ export async function handleMedia(url, req) {
       if (req.headers.get('range')) headers.Range = req.headers.get('range');
       const r = await net.fetch(u, { headers, signal: req.signal, bypassCustomProtocolHandlers: true });
       const h = new Headers();
-      for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) if (r.headers.get(k)) h.set(k, r.headers.get(k));
+      // This answer comes from a stranger but appears to come from the app, so it may only ever be sound.
+      const type = r.headers.get('content-type') || '';
+      h.set('Content-Type', /^(audio|video)\/(?!.*mpegurl)[\w.+-]+|^application\/ogg/i.exec(type)?.[0] || 'application/octet-stream');
+      h.set('X-Content-Type-Options', 'nosniff'); h.set('Content-Security-Policy', "sandbox; default-src 'none'");
+      for (const k of ['content-length', 'content-range', 'accept-ranges']) if (r.headers.get(k)) h.set(k, r.headers.get(k));
       return new Response(r.body, { status: r.status, headers: h });
     }
   }

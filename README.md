@@ -85,4 +85,11 @@ npm run dist
 
 `npm run dist` puts the installer in `release`.
 
+## Who made it
+
+| Who | Did what | Commits |
+| --- | --- | --- |
+| [therealbrott](https://github.com/therealbrott) | The idea, the direction, the feature choices and trying it on a real PC | 100%, as author |
+| Claude | Wrote code alongside | Named as co-author |
+
 The code is MIT licensed. The installer includes [FFmpeg](https://ffmpeg.org), a separate program under the GPL.

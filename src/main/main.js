@@ -5,6 +5,7 @@ import fsp from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { JsonFile } from './store.js';
 import { DEFAULTS, LOOK_KEYS, cleanSettings } from '../shared/settings.js';
@@ -19,6 +20,7 @@ import * as youtube from './youtube.js';
 import * as remote from './remote.js';
 import * as importer from './importer.js';
 import * as updates from './updates.js';
+import { initSafe, localOk, onDrive, shareOf } from './safe.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..', '..');
@@ -38,6 +40,8 @@ const memo = new JsonFile(path.join(data, 'window.json'), {});
 const played = new JsonFile(path.join(data, 'history.json'), []);
 const files = [played, found, memo, settings, library, lists, queue, secrets, pairing];
 const S = () => settings.data;
+initSafe(() => [...S().folders, ...(memo.data.shares || [])]);
+const trust = (paths) => { const add = paths.map(shareOf).filter((s) => s && !memo.data.shares?.includes(s)); if (add.length) memo.set({ ...memo.data, shares: [...(memo.data.shares || []), ...new Set(add)] }); return paths; };
 // A copy built for one person can carry their Spotify Client ID. The public build has no such file.
 if (!S().spotifyClientId) try { const own = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'private.json'), 'utf8')); if (/^[0-9a-f]{32}$/.test(own.spotifyClientId)) { S().spotifyClientId = own.spotifyClientId; settings.save(); } } catch {}
 const weak = os.cpus().length <= 4 || os.totalmem() < 7e9;
@@ -87,6 +91,7 @@ function lookup() {
 }
 
 async function expand(paths) {
+  trust(paths);
   const out = [], known = byPath(), found = [];
   const add = async (p, depth) => {
     const st = await fsp.stat(p).catch(() => null);
@@ -136,15 +141,17 @@ async function radio(q, order) {
   throw last;
 }
 
+// A song's id holds its full path, and with it the Windows user name, so the phone gets a stand-in.
+const publicId = (id) => (String(id).startsWith('f:') ? 'f:' + createHash('sha256').update(id).digest('hex').slice(0, 24) : id);
 async function syncRemote() {
   if (!S().remoteOn) return remote.stopRemote();
   if (!pairing.data.token) pairing.set({ token: remote.newToken() });
-  const get = (id) => library.data.tracks.find((t) => t.id === id);
+  const get = (id) => [...library.data.tracks, ...(queue.data?.tracks || [])].find((t) => publicId(t.id) === id);
   await remote.startRemote({
     page: path.join(ROOT, 'src', 'remote', 'index.html'), port: +S().remotePort, tok: pairing.data.token, host: process.env.TOASTI_REMOTE_HOST,
     onCommand: (cmd, value) => { if (cmd === 'play' || cmd === 'queue') { const t = get(value); if (t) send('remote', cmd, t); } else send('remote', cmd, value); },
-    onSearch: (q) => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return w.length ? library.data.tracks.filter((t) => { const s = `${t.title} ${t.artist} ${t.album}`.toLowerCase(); return w.every((x) => s.includes(x)); }).slice(0, 60).map(({ id, title, artist, duration }) => ({ id, title, artist, duration })) : []; },
-    onCover: (id) => { const p = String(id || '').slice(2); return String(id).startsWith('f:') && isAudio(p) && (get(id) || (queue.data?.tracks || []).some((t) => t.id === id)) ? cover(p, 640) : null; },
+    onSearch: (q) => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return w.length ? library.data.tracks.filter((t) => { const s = `${t.title} ${t.artist} ${t.album}`.toLowerCase(); return w.every((x) => s.includes(x)); }).slice(0, 60).map(({ id, title, artist, duration }) => ({ id: publicId(id), title, artist, duration })) : []; },
+    onCover: (id) => { const t = get(id); return t?.path && isAudio(t.path) ? cover(t.path, 640) : null; },
   });
 }
 
@@ -235,9 +242,9 @@ const calls = {
   scan: () => scan(),
   lookAgain: () => { for (const t of library.data.tracks) delete t.looked; lookup(); },
   setDuration: (id, d) => { const t = library.data.tracks.find((x) => x.id === id); if (t && !t.duration && d > 0) { t.duration = d; library.save(); } },
-  pickFolder: async () => (await dialog.showOpenDialog(win, { properties: ['openDirectory', 'multiSelections'] })).filePaths,
+  pickFolder: async () => trust((await dialog.showOpenDialog(win, { properties: ['openDirectory', 'multiSelections'] })).filePaths),
   pickFiles: async () => { const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] }); return r.canceled ? null : expand(r.filePaths); },
-  pickImage: async () => (await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }] })).filePaths[0] || null,
+  pickImage: async () => trust((await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'] }] })).filePaths)[0] || null,
   expand: (paths) => expand(paths),
   discover: () => new Promise((ok, no) => {
     const roots = 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((l) => l + ':\\').filter((r) => fs.existsSync(r)).flatMap((r) => (r === 'C:\\' ? [os.homedir()] : [r]));
@@ -262,15 +269,20 @@ const calls = {
   },
   exportAll: async () => {
     const r = await dialog.showSaveDialog(win, { defaultPath: 'ToastiAudio backup.json', filters: [{ name: 'ToastiAudio backup', extensions: ['json'] }] });
-    if (!r.canceled) await fsp.writeFile(r.filePath, JSON.stringify({ toastiBackup: 1, settings: S(), playlists: lists.data })); return !r.canceled;
+    if (!r.canceled) await fsp.writeFile(r.filePath, JSON.stringify({ toastiBackup: 1, settings: { ...S(), spotifyClientId: '' }, playlists: lists.data })); return !r.canceled;
   },
   importAll: async () => {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'ToastiAudio backup', extensions: ['json'] }] });
     if (r.canceled) return null;
     let j; try { j = JSON.parse(await fsp.readFile(r.filePaths[0], 'utf8')); } catch {}
     if (!j?.toastiBackup) throw new Error('That file is not a ToastiAudio backup');
-    const ok = (t) => t && typeof t.id === 'string' && typeof t.title === 'string' && (t.src === 'local' ? isAudio(t.path) : t.src === 'url' ? /^https?:/.test(t.url) : ['yt', 'spotify'].includes(t.src));
-    return { settings: cleanSettings(j.settings), playlists: (Array.isArray(j.playlists) ? j.playlists : []).filter((p) => typeof p?.id === 'string' && typeof p.name === 'string' && Array.isArray(p.tracks)).map((p) => ({ id: p.id, name: p.name, tracks: p.tracks.filter(ok) })) };
+    const ok = (t) => t && typeof t.id === 'string' && typeof t.title === 'string' && (t.src === 'local' ? isAudio(t.path) && localOk(t.path) : t.src === 'url' ? /^https?:/.test(t.url) : ['yt', 'spotify'].includes(t.src));
+    // A backup may come from someone else: it cannot open this PC up, stop updates or name another computer.
+    const s = cleanSettings(j.settings);
+    for (const k of ['remoteOn', 'remotePort', 'loopback', 'updates', 'startWithWindows', ...(s.spotifyClientId ? [] : ['spotifyClientId'])]) delete s[k];
+    if (s.bgImage && !localOk(s.bgImage)) delete s.bgImage;
+    if (s.folders) s.folders = s.folders.filter((f) => localOk(f));
+    return { settings: s, playlists: (Array.isArray(j.playlists) ? j.playlists : []).filter((p) => typeof p?.id === 'string' && typeof p.name === 'string' && Array.isArray(p.tracks)).map((p) => ({ id: p.id, name: p.name, tracks: p.tracks.filter(ok) })) };
   },
   spImport: async () => { const r = await spotify.everything((n, of) => send('copying', { n, of })); return { ...importer.build(r.lists, library.data.tracks, found.data), refused: r.refused }; },
   fileImport: async (paths) => {
@@ -291,14 +303,14 @@ const calls = {
   openData: () => shell.openPath(data),
   defaultApps: () => shell.openExternal('ms-settings:defaultapps?registeredAppUser=ToastiAudio'),
   screenOn: (on) => { if (on && awake === null) awake = powerSaveBlocker.start('prevent-display-sleep'); if (!on && awake !== null) { powerSaveBlocker.stop(awake); awake = null; } },
-  reveal: (p) => { if (isAudio(p)) shell.showItemInFolder(p); },
+  reveal: (p) => { if (isAudio(p) && localOk(p)) shell.showItemInFolder(p); },
   openLink: (u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); },
   link, radio,
   ytSearch: (q, kind) => youtube.search(q, kind),
   spLogin: () => spotify.login(), spLogout: () => spotify.logout(), spSearch: async (q) => inside(await spotify.search(q)), spSwap: (t) => swap([t])[0], spLists: () => spotify.playlists(),
   spList: async (id) => inside(await spotify.playlist(id)), spPlay: (r, ms) => spotify.play(r, ms), spPause: () => spotify.pause(), spResume: () => spotify.resume(),
   spSeek: (s) => spotify.seek(s), spVolume: (v) => spotify.volume(v), spState: () => spotify.state(),
-  lyrics: (t) => (S().lyrics === 'off' ? null : lyrics.getLyrics(t, S().lyrics, S().lyricsSave)),
+  lyrics: (t) => (S().lyrics === 'off' ? null : lyrics.getLyrics(t.path && !localOk(t.path) ? { ...t, path: '' } : t, S().lyrics, S().lyricsSave)),
   setLyrics: (t, text) => lyrics.setLyrics(t, text),
   pickLyrics: async (t) => { const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Lyrics', extensions: ['lrc', 'txt'] }] }); if (r.canceled) return false; await lyrics.setLyrics(t, await fsp.readFile(r.filePaths[0], 'utf8')); return true; },
   getCaptions: (t) => lyrics.getCaptions(t), setCaptions: (t, d) => lyrics.setCaptions(t, d),
@@ -309,7 +321,7 @@ const calls = {
     return Promise.all(remote.addresses().slice(0, 3).map(async (ip) => ({ ip, url: remote.remoteUrl(ip), qr: await QR.toDataURL(remote.remoteUrl(ip), { margin: 2, width: 260 }) })));
   },
   remoteReset: async () => { pairing.set({ token: remote.newToken() }); await syncRemote(); },
-  remoteState: (s) => remote.pushState(s),
+  remoteState: (s) => { const forPhone = ({ id, title, artist, album, duration, cover, live, i }) => ({ id: publicId(id), title, artist, album, duration, cover, live, i }); remote.pushState({ ...s, track: s.track && forPhone(s.track), next: s.next.map(forPhone) }); },
   playing: (on, title, t) => { win.setTitle(title ? `${title} · ToastiAudio` : 'ToastiAudio'); tray?.setToolTip((title || 'ToastiAudio').slice(0, 120)); thumbs(on); nowTitle = title; trayMenu(title); if (on) songChanged(t); },
   progress: (p, paused) => { if (S().taskbarProgress) win.setProgressBar(p > 0 && p <= 1 ? p : -1, { mode: paused ? 'paused' : 'normal' }); },
   mini: (on) => {
@@ -381,7 +393,7 @@ app.whenReady().then(async () => {
       if (url.pathname.startsWith('/media/')) return await handleMedia(url, req);
       const file = path.join(ui, path.normalize(decodeURIComponent(url.pathname)));
       if (!file.startsWith(ui + path.sep)) return new Response(null, { status: 403 });
-      return new Response(await fsp.readFile(file), { headers: { 'Content-Type': TYPES[file.split('.').pop()] || 'application/octet-stream' } });
+      return new Response(await fsp.readFile(file), { headers: { 'Content-Type': TYPES[file.split('.').pop()] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "frame-ancestors 'none'; object-src 'none'; base-uri 'none'" } });
     } catch (e) { return new Response(String(e?.message || e), { status: e?.code === 'ENOENT' ? 404 : 500 }); }
   });
 
@@ -405,7 +417,7 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('call', async (e, name, args) => {
-    if (!mine(e.senderFrame?.url) || !Object.hasOwn(calls, name)) return { error: 'Not allowed' };
+    if (e.sender !== win?.webContents || !e.senderFrame || e.senderFrame.parent || !mine(e.senderFrame.url) || !Object.hasOwn(calls, name)) return { error: 'Not allowed' };
     try { return { value: await calls[name](...args) }; } catch (err) { return { error: err?.message || String(err) }; }
   });
 

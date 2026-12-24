@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { extOf, isAudio } from './formats.js';
 import { fromName, readTrack } from './tags.js';
 import { build } from './importer.js';
+import { localOk } from './safe.js';
 
 const unxml = (s) => s.replace(/<!\[CDATA\[(.*?)\]\]>/gs, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
   .replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&');
@@ -51,8 +52,9 @@ export async function loadPlaylist(file, known) {
     let p = it.loc;
     try { if (/^file:/i.test(p)) p = fileURLToPath(p); } catch { missing++; continue; }
     p = path.resolve(path.dirname(file), p);
+    if (!isAudio(p) || !localOk(p)) { missing++; continue; }
     if (known.has(p)) { tracks.push(known.get(p)); continue; }
-    try { const st = await fs.stat(p); if (!isAudio(p)) throw 0; tracks.push(await readTrack(p, st)); } catch { missing++; }
+    try { const st = await fs.stat(p); tracks.push(await readTrack(p, st)); } catch { missing++; }
   }
   for (const [n, w] of wanted.entries()) tracks.splice(w.at + n, 0, build([{ name: 'x', songs: [w] }], [], {}).lists[0].tracks[0]);
   return { name: path.basename(file).replace(/\.[^.]+$/, ''), tracks, missing };

@@ -74,7 +74,7 @@ export class Engine {
     d.decoded = track.src === 'local' && !NATIVE.has(ext(track.path));
     const direct = track.src === 'local' ? `/media/${d.decoded ? 'decoded' : 'file'}?p=${enc(track.path)}` : null;
     if (track.src === 'url' && (track.hls || /\.m3u8(\?|$)/i.test(track.url))) {
-      import('hls.js').then(({ default: Hls }) => { if (d.track !== track) return; d.hls = new Hls(); d.hls.loadSource(track.url); d.hls.attachMedia(d.el); d.hls.on(Hls.Events.ERROR, (_e, x) => { if (x.fatal && d === this.cur) this.on.error(track); }); if (d.want) d.el.play().catch(() => {}); });
+      import('hls.js').then(({ default: Hls }) => { if (d.track !== track) return; d.hls = new Hls({ xhrSetup: (_x, u) => { if (!/^https:\/\//i.test(u)) throw new Error('Blocked address'); } }); d.hls.loadSource(track.url); d.hls.attachMedia(d.el); d.hls.on(Hls.Events.ERROR, (_e, x) => { if (x.fatal && d === this.cur) this.on.error(track); }); if (d.want) d.el.play().catch(() => {}); });
     } else d.el.src = direct || '/media/stream?u=' + enc(track.url);
     if (at) d.el.currentTime = at;
     this.#rate(d); this.#level(d);

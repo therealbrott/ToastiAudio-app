@@ -1,7 +1,7 @@
 {
   "name": "toastiaudio",
   "productName": "ToastiAudio",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A fast desktop music player for local files, Spotify, YouTube Music and internet radio.",
   "author": "ToastiAudio",
   "license": "MIT",
@@ -29,5 +29,15 @@
     "start": "vite build && electron .",
     "icons": "electron src/main/make-icons.cjs",
     "dist": "vite build && electron-builder --win"
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "electron-updater": {
+      "semver": "^7.8.6"
+    },
+    "app-builder-lib": {
+      "semver": "^7.8.6",
+      "minimatch": "^11.0.8"
+    }
   }
 }

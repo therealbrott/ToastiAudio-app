@@ -167,6 +167,7 @@ export function cleanSettings(input) {
     if (it?.type === 'combo' && v && !COMBO.test(v)) continue;
     if (it?.type === 'color' && !/^#[0-9a-f]{6}$/i.test(v)) continue;
     if (it?.type === 'range') { if (!Number.isFinite(v)) continue; out[k] = Math.min(it.max, Math.max(it.min, v)); continue; }
+    if (k === 'folders' && !v.every((f) => typeof f === 'string')) continue;
     if (k === 'eq' && (v.length !== 10 || !v.every(Number.isFinite))) continue;
     out[k] = v;
   }

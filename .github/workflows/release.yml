@@ -1,19 +1,55 @@
-# Pushing a tag such as v0.2.0 builds the installer and publishes it. Installed copies then update themselves.
+# Pushing a tag such as v0.2.1 builds the installer and publishes it. Installed copies then update themselves.
+# Building runs other people's packages, so that job cannot write to the repo. Only the short publish job can.
 name: release
 on:
   push:
     tags: ['v*']
-permissions:
-  contents: write
+permissions: {}
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
+    name: Build the installer
     runs-on: windows-latest
+    permissions:
+      contents: read # to fetch the code
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          package-manager-cache: false
       - run: npm ci
+      - name: Check that ffmpeg is the copy that was tested
+        shell: bash
+        run: echo "04e1307997530f9cf2fe35cba2ca7e8875ca91da02f89d6c7243df819c94ad00 *node_modules/ffmpeg-static/ffmpeg.exe" | sha256sum -c -
       - run: npx vite build
-      - run: npx electron-builder --win --publish always
+      - run: npx electron-builder --win --publish never
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: installer
+          if-no-files-found: error
+          path: |
+            release/ToastiAudio-Setup-*.exe
+            release/ToastiAudio-Setup-*.exe.blockmap
+            release/latest.yml
+  publish:
+    name: Publish the release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the release
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: installer
+          path: out
+      # One command creates the release with every file, so it can never be split in two.
+      - run: gh release create "$TAG" out/* --repo "$REPO" --verify-tag --title "ToastiAudio ${TAG#v}" --notes "Run the Setup file. If you already have ToastiAudio, it updates itself."
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
