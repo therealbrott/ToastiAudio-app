@@ -27,6 +27,7 @@ class Player {
   original = null;
   engine = engine;
   frame = null;
+  spBad = 0;
   #run = 0; #poll = null; #mark = { time: 0, at: 0 }; #failed = 0; #yt = { tries: [] }; #sleep;
 
   get track() { return this.queue[this.index] || null; }
@@ -67,11 +68,13 @@ class Player {
     $effect.root(() => {
       $effect(() => { engine.apply({ ...app.settings, eq: [...app.settings.eq], eqOn: app.settings.eqOn && fits(app.settings.eqFor, this.track) }); });
       $effect(() => { const v = app.settings.muted ? 0 : app.settings.volume, k = this.kind; if (k === 'yt') this.#toYt({ cmd: 'volume', v: v * 100 }); if (k === 'spotify') { clearTimeout(this.vt); this.vt = setTimeout(() => call('spVolume', v), 250); } });
+      $effect(() => { app.settings.spotifyPlayer; this.spBad = 0; });
+      $effect(() => { if (app.web.step === 'ready' || app.solo.step === 'ready') this.spBad = 0; });
       $effect(() => { const v = app.settings.speed; if (this.kind === 'yt') this.#toYt({ cmd: 'rate', v }); });
       $effect(() => { const want = app.settings.loopback && app.settings.visualizer !== 'off' && fits(app.settings.vizFor, this.track) && !app.low && this.playing && (this.kind === 'yt' || this.kind === 'spotify'); engine.listen(want).catch(() => {}); });
       $effect(() => {
-        // The Spotify app shows its own songs to Windows. Its hidden player leaves that to ToastiAudio.
-        const t = this.track, on = this.playing, solo = app.settings.spotifyPlayer === 'solo';
+        // The Spotify app shows its own songs to Windows. Its hidden players leave that to ToastiAudio.
+        const t = this.track, on = this.playing, solo = ['solo', 'web'].includes(app.settings.spotifyPlayer);
         call('playing', on, t ? [t.title, t.artist].filter(Boolean).join(' by ') : '', t && { id: t.id, title: t.title, artist: t.artist, album: t.album, path: t.path });
         ms.playbackState = on ? 'playing' : 'paused';
         if (!t) { ms.metadata = null; this.carded = ''; } else if (this.kind !== 'spotify' || solo) this.#card(t);
@@ -176,7 +179,7 @@ class Player {
     let t = this.track;
     const run = ++this.#run;
     if (!t) return;
-    if (t.src === 'spotify' && app.settings.spotifyPlayer === 'here') {
+    if (t.src === 'spotify' && (app.settings.spotifyPlayer === 'here' || Date.now() < this.spBad)) {
       const swapped = await call('spSwap', $state.snapshot(t)).catch(() => null);
       if (run !== this.#run) return;
       if (swapped) { const q = this.queue.slice(); q[this.index] = t = swapped; this.queue = q; }
@@ -203,7 +206,10 @@ class Player {
       // Looks up the next copied song early, so it starts without a wait.
       const n = this.queue[this.#after()];
       if (n?.src === 'yt' && !n.ref) call('ytFind', { id: n.id, title: n.title, artist: n.artist, duration: n.duration }).catch(() => {});
-    } catch (e) { if (run === this.#run) { if (kind === 'spotify') { app.toast(e.message); this.playing = this.loading = false; this.cold = true; } else this.#fail(t, 'could not be played'); } }
+    } catch (e) { if (run === this.#run) { if (kind === 'spotify') {
+      // Songs never just stop here: YouTube Music or your own file takes over, for ten minutes before Spotify is tried again.
+      if (Date.now() >= this.spBad) { this.spBad = Date.now() + 6e5; app.toast(`${e.message}. Playing from YouTube Music instead.`); return this.#open({ at }); }
+      app.toast(e.message); this.playing = this.loading = false; this.cold = true; } else this.#fail(t, 'could not be played'); } }
   }
   #fail(t, why) {
     if (t !== this.track) return;

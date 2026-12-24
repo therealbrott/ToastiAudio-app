@@ -114,12 +114,13 @@ export const SECTIONS = [
   ] },
   { id: 'stream', label: 'Streaming', items: [
     custom('spotify', 'spotifyClientId', 'Spotify', ''),
-    pick('spotifyPlayer', 'Play Spotify songs with', 'here', { here: 'YouTube Music or my files', solo: "Spotify's own player, hidden", app: 'The Spotify app' }, 'The first works without Premium. The hidden player is the real Spotify sound with the Spotify app closed, and needs your own Premium account.'),
+    pick('spotifyPlayer', 'Play Spotify songs with', 'here', { here: 'YouTube Music or my files', web: "Spotify's web player, hidden", solo: "Spotify's own player (Premium)", app: 'The Spotify app (Premium)' }, 'The first is the lightest. The web player works with a free account. If Spotify cannot play a song, it comes from YouTube Music instead.'),
+    custom('web', 'web', "Set up Spotify's web player", null, 'It runs in the Edge or Chrome on this PC, out of sight, and closes itself a few minutes after the music stops. It can use 1 GB of memory, so avoid it on an older PC. Free accounts still get Spotify\'s adverts and sound quality.'),
     custom('soloist', 'soloist', "Set up Spotify's hidden player", null, 'Spotify calls it Soloist. ToastiAudio downloads it from Spotify, and it uses far less memory than the Spotify app.'),
     custom('import', 'import', 'Copy playlists from Spotify', null, 'Copies become ToastiAudio playlists. Songs play from your own files when you have them, or else from YouTube Music, so they work without Premium.'),
     pick('ytKind', 'YouTube Music search looks for', 'song', { song: 'Songs', video: 'Videos' }),
     yes('ytRetry', 'Try another upload when one cannot be played', true),
-    custom('extensions', 'extensions', 'Browser extensions for YouTube', [], 'SponsorBlock skips sponsor messages and other parts people have marked. It comes from its maker the first time you switch it on. Only add extensions you trust.'),
+    custom('extensions', 'extensions', 'Browser extensions', [], 'These run in the YouTube player, and your own also run in Spotify\'s web player. SponsorBlock skips sponsor messages and other parts people have marked. It comes from its maker the first time you switch it on. Only add extensions you trust.'),
     pick('radioOrder', 'Sort radio stations by', 'clickcount', { clickcount: 'Popularity', votes: 'Votes', bitrate: 'Sound quality' }),
   ] },
   { id: 'phone', label: 'Phone remote', items: [

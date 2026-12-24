@@ -10,6 +10,11 @@
   const at = $derived(drag ?? player.time);
   const pct = $derived(live ? 0 : Math.min(100, (at / player.duration) * 100));
   const from = { yt: 'Playing from YouTube', spotify: 'Playing in Spotify' };
+  // The volume slice: soft white bread when quiet, golden, brown, then burnt at full volume.
+  const loud = $derived(s.muted ? 0 : s.volume);
+  const DONE = [[0, 255, 241, 210], [.3, 248, 217, 154], [.55, 218, 148, 66], [.75, 156, 84, 28], [.9, 84, 42, 17], [1, 28, 20, 17]];
+  const shade = (n, k = 1) => { const i = Math.max(1, DONE.findIndex((d) => d[0] >= n)), a = DONE[i - 1], b = DONE[i], f = (n - a[0]) / (b[0] - a[0]); return `rgb(${[1, 2, 3].map((c) => Math.round((a[c] + (b[c] - a[c]) * f) * k)).join(' ')})`; };
+  const done = $derived(loud >= .98 ? 'burnt' : loud >= .8 ? 'very dark' : loud >= .55 ? 'toasted' : loud >= .25 ? 'golden' : 'bread');
   let turned = 0;
   function wheel(e) {
     const w = s.mouseWheel, up = e.deltaY < 0; if (w === 'none' || !e.deltaY) return;
@@ -40,7 +45,16 @@
     <div class="side">
       <span class="time">{t ? (t.live ? 'Live' : `${clock(at) || '0:00'} / ${clock(player.duration) || '…'}`) : ''}</span>
       <button class="icon" aria-label={s.muted ? 'Unmute' : 'Mute'} title="Mute (M)" onclick={() => app.set({ muted: !s.muted })}><Icon name={s.muted || !s.volume ? 'mute' : 'volume'} /></button>
-      <input class="dial" type="range" min="0" max="1" step="0.01" value={s.muted ? 0 : s.volume} aria-label="Volume" aria-valuetext="{Math.round(s.volume * 100)}%" title="{Math.round(s.volume * 100)}%" style:--v="{(s.muted ? 0 : s.volume) * 100}%" style:--n={s.muted ? 0 : s.volume} oninput={(e) => player.volume(+e.target.value)} onwheel={(e) => { e.stopPropagation(); player.volume(s.volume - Math.sign(e.deltaY) * .05); }} />
+      <span class="vol" style:--n={loud}>
+        <input class="dial" type="range" min="0" max="1" step="0.01" value={s.muted ? 0 : s.volume} aria-label="Volume" aria-valuetext="{Math.round(s.volume * 100)}%" title="{Math.round(s.volume * 100)}%{s.barColor === 'bread' ? `, ${done}` : ''}" style:--v="{(s.muted ? 0 : s.volume) * 100}%" style:--n={s.muted ? 0 : s.volume} oninput={(e) => player.volume(+e.target.value)} onwheel={(e) => { e.stopPropagation(); player.volume(s.volume - Math.sign(e.deltaY) * .05); }} />
+        {#if s.barColor === 'bread'}<svg class="slice" class:burnt={done === 'burnt'} viewBox="0 0 32 30" aria-hidden="true">
+          <path fill={shade(loud, .62)} d="M7 1.5h18c4 0 6.5 2.4 6.5 5.6 0 2.3-1.2 3.9-3 4.8v13.6c0 2-1.300 3-3 3h-19c-1.700 0-3-1-3-3V11.900c-1.800-.900-3-2.500-3-4.800C.500 3.900 3 1.500 7 1.500Z" />
+          <path fill={shade(loud)} d="M7.500 4h17c2.700 0 4.300 1.300 4.300 3.200 0 1.700-1.100 2.700-2.800 3.200v14.400c0 .900-.500 1.300-1.300 1.300H7.300c-.800 0-1.300-.400-1.300-1.300V10.400C4.300 9.900 3.200 8.900 3.200 7.200 3.200 5.300 4.800 4 7.500 4Z" />
+          <g fill="#120c0a" opacity={Math.max(0, (loud - .7) / .3) * .75}><ellipse cx="11" cy="9" rx="4" ry="2.300" /><ellipse cx="20.500" cy="15" rx="4.200" ry="3" /><ellipse cx="11.500" cy="21" rx="3.200" ry="2.400" /></g>
+          {#if done === 'burnt'}<g class="embers" fill="#ff6a1a"><circle cx="8.500" cy="14" r=".9" /><circle cx="16" cy="10.500" r=".7" /><circle cx="22.500" cy="21.500" r="1" /><circle cx="15" cy="24" r=".7" /></g>
+            <g class="smoke"><path d="M9-1c-3-3 3-5 0-9" /><path d="M16-2c3-3-3-5 0-10" /><path d="M23-1c-3-3 3-5 0-9" /></g>{/if}
+        </svg>{/if}
+      </span>
       <button class="icon wide" aria-pressed={s.showPanel} aria-label="Now playing panel" title="Now playing panel" onclick={() => app.set({ showPanel: !s.showPanel })}><Icon name="panel" /></button>
       <button class="icon" aria-pressed={app.mini} aria-label="Mini player" title="Mini player" onclick={() => player.command('mini')}><Icon name="mini" /></button>
     </div>
@@ -89,8 +103,18 @@
   .bread .tip { top: 4px; margin-left: -9px; background: #ffe9ad; }
   .bread .live .heat { width: 100%; opacity: .55; } .bread .live.hot .heat { opacity: 1; }
   .bread .coil:hover:not(.live) .wire { top: 6px; height: 8px; } .bread .coil:hover:not(.live) .heat { top: 1px; height: 18px; border-radius: 9px; }
-  .bread .dial::-webkit-slider-runnable-track { height: 12px; border-radius: 6px; background: linear-gradient(90deg, transparent var(--v), var(--cold) 0), var(--cuts), var(--crust); }
-  .bread .dial::-webkit-slider-thumb { width: 12px; margin-top: -3px; background: #ffe08a; border: 1px solid #a65f1f; }
+  .vol { position: relative; display: grid; align-items: center; }
+  .bread .vol { margin: 0 8px 0 2px; }
+  .bread .dial { height: 32px; }
+  .bread .dial::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, transparent var(--v), var(--cold) 0), linear-gradient(90deg, #fff1d2, #f8d99a 30%, #da9442 55%, #9c541c 75%, #542a11 90%, #1c1411); }
+  .bread .dial::-webkit-slider-thumb { width: 30px; height: 28px; margin-top: -10px; background: none; border: 0; box-shadow: none; }
+  .slice { position: absolute; left: calc(var(--n) * (100% - 30px)); width: 30px; height: 28px; overflow: visible; pointer-events: none; filter: drop-shadow(0 1px 2px #0007); transition: transform .15s; } .slice path { transition: fill .15s; }
+  .vol:hover .slice { transform: translateY(-2px) rotate(-4deg); }
+  .bread .dial:focus-visible { outline: none; } .dial:focus-visible + .slice { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
+  .smoke { fill: none; stroke: color-mix(in srgb, var(--text) 55%, transparent); stroke-width: 1.8; stroke-linecap: round; }
+  :global([data-motion='full'][data-low='false']) .smoke path { animation: smoke 2.2s ease-out infinite; } .smoke path:nth-child(2) { animation-delay: .7s !important; } .smoke path:nth-child(3) { animation-delay: 1.4s !important; }
+  :global([data-motion='full'][data-low='false']) .embers { animation: glow 1.1s ease-in-out infinite alternate; }
+  @keyframes smoke { from { opacity: 0; transform: translateY(4px); } 35% { opacity: 1; } to { opacity: 0; transform: translateY(-5px); } }
   @media (max-width: 900px) { .time { display: none; } }
-  :global(.app.mini) .wide, :global(.app.mini) .opt, :global(.app.mini) .dial, :global(.app.mini) .time { display: none; }
+  :global(.app.mini) .wide, :global(.app.mini) .opt, :global(.app.mini) .vol, :global(.app.mini) .time { display: none; }
 </style>

@@ -66,8 +66,8 @@
   <div class="page">
     {#each shown as x (x.id)}<h1>{x.label}</h1>
       {#if x.id === 'motion' && app.low}<p class="banner">Low-power mode is on, so the visualiser and heavier animations are paused. Change it under App.</p>{/if}
-      {#each x.items.filter((i) => i.type !== 'soloist' || s.spotifyPlayer === 'solo') as it (it.key)}
-        <div class="set" class:tall={['themes', 'eq', 'folders', 'spotify', 'soloist', 'import', 'extensions', 'remote'].includes(it.type)}>
+      {#each x.items.filter((i) => !['soloist', 'web'].includes(i.type) || s.spotifyPlayer === { soloist: 'solo', web: 'web' }[i.type]) as it (it.key)}
+        <div class="set" class:tall={['themes', 'eq', 'folders', 'spotify', 'soloist', 'web', 'import', 'extensions', 'remote'].includes(it.type)}>
           <div class="txt"><label for="s-{it.key}">{it.label}</label>{#if it.help}<p class="sub">{it.help}</p>{/if}</div>
           <div class="ctl">
             {#if it.type === 'toggle'}<input class="lever" id="s-{it.key}" type="checkbox" role="switch" checked={s[it.key]} onchange={(e) => set(it.key, e.target.checked)} />
@@ -84,6 +84,14 @@
                 <li>Once only: open Spotify on your phone, on the same Wi-Fi, tap the devices button and pick ToastiAudio.</li>
               </ol>
               <p class="sub" role="status">{{ off: 'Not running.', getting: 'Downloading from Spotify…', key: 'Waiting for your key.', pair: 'Running. Now pick ToastiAudio in Spotify on your phone.', ready: 'Ready. You can keep the Spotify app closed.', error: app.solo.message }[step]}</p>{#if ['off', 'error'].includes(step)}<button onclick={() => app.try(() => call('soloStart'))}>Start it again</button>{/if}
+            {:else if it.type === 'web'}{@const step = app.web.step}
+              <ol class="steps">
+                <li>Open the Spotify window and sign in once with your own account. This window is separate from your usual browser.</li>
+                <li>Add any browser extensions you like there, from the Edge or Chrome store. Ones from Firefox or Safari need their Edge or Chrome version.</li>
+                <li>Close that window. ToastiAudio then plays from it out of sight.</li>
+              </ol>
+              <p class="sub" role="status">{{ off: 'Not running. It starts when you play a Spotify song.', starting: 'Starting…', signin: 'Not signed in yet. Open the Spotify window to sign in.', window: 'The Spotify window is open. Close it when you are done.', ready: 'Ready, and signed in.', error: app.web.message }[step]}</p>
+              <button id="s-web" class:main={step === 'signin'} disabled={['starting', 'window'].includes(step)} onclick={() => app.try(() => call('webOpen'))}>Open the Spotify window</button>{#if step === 'error'}<button onclick={() => app.try(() => call('webStart'))}>Try again</button>{/if}
             {:else if it.type === 'extensions'}
               {#each Object.entries(EXT) as [id, name] (id)}<label class="ext"><input class="lever" type="checkbox" role="switch" checked={s.extensions.includes(id)} disabled={!!fetching} onchange={(e) => extend(id, e.target.checked)} />{name}{#if fetching === id}<span class="sub" role="status">Getting it ready…</span>{/if}</label>{/each}
               {#each s.ownExtensions as dir (dir)}<div class="ext"><span title={dir}>{dir.split('\\').at(-1)}</span><button onclick={() => app.try(async () => own(await call('dropExtension', dir), dir))}>Remove</button></div>{/each}

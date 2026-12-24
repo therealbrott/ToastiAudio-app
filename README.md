@@ -14,7 +14,7 @@ Then choose **Find music on this PC**, or drop files on the window.
 | --- | --- | --- |
 | Your files | MP3, FLAC, WAV, M4A, AAC, OGG, Opus and WebM play directly. WMA, AIFF, ALAC, APE, WavPack, TTA, DSD, AC3, DTS, AU, tracker modules (IT, XM, S3M, MOD, MO3) and game music (NSF, SPC, VGM) are converted once, then reused. | Nothing |
 | YouTube Music | YouTube's own embedded player. The video stays visible, and YouTube may show ads. | Internet |
-| Spotify | Search and playlists come from Spotify. ToastiAudio plays your own file or the YouTube Music version, so the Spotify app stays closed. With Premium you can use Spotify's own player instead, hidden or as the app. | The setup below |
+| Spotify | Search and playlists come from Spotify. ToastiAudio plays your own file or the YouTube Music version, so the Spotify app stays closed. You can also use Spotify's web player, which works with a free account, or Spotify's own player or app with Premium. A song Spotify cannot play comes from YouTube Music instead. | The setup below |
 | Radio | Station search, or paste a stream link. | Internet |
 
 Playlists: open M3U, M3U8, PLS, XSPF and CUE files, or paste a YouTube or Spotify playlist link. Save any playlist as M3U8. A CUE file opens the audio it points to but does not split it into tracks. MIDI files are not supported.
@@ -33,9 +33,13 @@ No Client ID? **Settings, Streaming, Open Spotify data file** reads the zip Spot
 
 Spotify asks you to sign in again about every 180 days.
 
-### Real Spotify sound with the app closed
+### Spotify's web player, on a free account
 
-This needs your own Premium account. Under **Settings, Streaming**, set **Play Spotify songs with** to **Spotify's own player, hidden**, then follow the three steps there. ToastiAudio downloads [Spotify Soloist](https://developer.spotify.com/documentation/soloist) from Spotify, and you make your own key for it. Do not share the key.
+Under **Settings, Streaming**, set **Play Spotify songs with** to **Spotify's web player, hidden**, open the Spotify window once to sign in, then close it. It runs out of sight in the Edge or Chrome on your PC, with its own sign-in and its own extensions. It can use 1 GB of memory, and free accounts still get Spotify's adverts.
+
+### Spotify's own player, on Premium
+
+This needs your own Premium account. Under **Settings, Streaming**, set **Play Spotify songs with** to **Spotify's own player (Premium)**, then follow the three steps there. ToastiAudio downloads [Spotify Soloist](https://developer.spotify.com/documentation/soloist) from Spotify, and you make your own key for it. Do not share the key.
 
 ## Updates
 

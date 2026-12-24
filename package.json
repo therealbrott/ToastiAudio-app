@@ -1,7 +1,7 @@
 {
   "name": "toastiaudio",
   "productName": "ToastiAudio",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "A fast desktop music player for local files, Spotify, YouTube Music and internet radio.",
   "author": "ToastiAudio",
   "license": "MIT",

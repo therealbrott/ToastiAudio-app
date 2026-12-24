@@ -17,6 +17,7 @@ import { loadPlaylist, toM3u } from './playlists.js';
 import * as lyrics from './lyrics.js';
 import * as spotify from './spotify.js';
 import * as soloist from './soloist.js';
+import * as web from './spotweb.js';
 import * as youtube from './youtube.js';
 import * as remote from './remote.js';
 import * as importer from './importer.js';
@@ -109,7 +110,12 @@ async function expand(paths) {
 
 // Spotify songs become your own files or YouTube Music songs, so the Spotify app can stay closed.
 const swap = (tracks) => importer.build([{ name: 'x', songs: tracks }], library.data.tracks, found.data, true).lists[0].tracks;
-const sp = () => (S().spotifyPlayer === 'solo' ? soloist : spotify);
+const sp = () => ({ solo: soloist, web })[S().spotifyPlayer] || spotify;
+const syncPlayer = () => {
+  const p = S().spotifyPlayer;
+  p === 'solo' ? soloist.startSoloist().catch(() => {}) : soloist.stopSoloist();
+  p === 'web' ? web.startWeb().catch(() => {}) : web.stopWeb();
+};
 const inside = (r) => { if (S().spotifyPlayer !== 'here') return r; youtube.warm(); return { ...r, tracks: swap(r.tracks) }; };
 
 async function link(url) {
@@ -230,15 +236,16 @@ function applySystem(changed) {
 }
 
 const calls = {
-  boot: () => ({ settings: S(), playlists: lists.data, tracks: library.data.tracks, queue: S().remember || S().rememberSong ? queue.data : null, weak, lowPower: lowPower(), version: app.getVersion(), ytPort, spotify: spotify.connected(), redirect: spotify.REDIRECT, scanning: !!scanning, night: nativeTheme.shouldUseDarkColors, soloist: soloist.soloistState(), update: updates.updateState(), updatedFrom }),
+  boot: () => ({ settings: S(), playlists: lists.data, tracks: library.data.tracks, queue: S().remember || S().rememberSong ? queue.data : null, weak, lowPower: lowPower(), version: app.getVersion(), ytPort, spotify: spotify.connected(), redirect: spotify.REDIRECT, scanning: !!scanning, night: nativeTheme.shouldUseDarkColors, soloist: soloist.soloistState(), web: web.webState(), update: updates.updateState(), updatedFrom }),
   ready: () => { const f = toOpen; toOpen = []; if (f.length) openFiles(f); if (S().scanOnStart && S().folders.length) scan(); else lookup(); },
   set: async (patch) => {
     const c = cleanSettings(patch);
     delete c.ownExtensions; // these only come from the folder picker
+    const was = S().spotifyPlayer;
     settings.data = { ...S(), ...c }; settings.save();
     applySystem(c);
     if (c.findAlbums) lookup();
-    if ('spotifyPlayer' in c) c.spotifyPlayer === 'solo' ? soloist.startSoloist().catch(() => {}) : soloist.stopSoloist();
+    if (S().spotifyPlayer !== was) syncPlayer();
     if ('performance' in c) send('power', lowPower());
     if ('remoteOn' in c || 'remotePort' in c) try { await syncRemote(); } catch (e) {
       settings.data.remoteOn = false; settings.save();
@@ -246,7 +253,7 @@ const calls = {
     }
     return c;
   },
-  resetSettings: () => { settings.set({ ...structuredClone(DEFAULTS), breadAsked: true, folders: S().folders, spotifyClientId: S().spotifyClientId }); applySystem(); soloist.stopSoloist(); syncExtensions(); syncRemote(); send('power', lowPower()); return S(); },
+  resetSettings: () => { settings.set({ ...structuredClone(DEFAULTS), breadAsked: true, folders: S().folders, spotifyClientId: S().spotifyClientId }); applySystem(); syncPlayer(); syncExtensions(); syncRemote(); send('power', lowPower()); return S(); },
   savePlaylists: (l) => { if (Array.isArray(l)) lists.set(l); },
   saveQueue: (q) => queue.set(q),
   heard: (t) => { if (S().history && t?.id) played.set([{ ...t, at: Date.now() }, ...played.data].slice(0, 1000)); },
@@ -329,7 +336,7 @@ const calls = {
   ytSearch: (q, kind) => youtube.search(q, kind),
   spLogin: () => spotify.login(), spLogout: () => spotify.logout(), spSearch: async (q) => inside(await spotify.search(q)), spSwap: (t) => swap([t])[0], spLists: () => spotify.playlists(),
   spList: async (id) => inside(await spotify.playlist(id)), spPlay: (r, ms) => sp().play(r, ms), spPause: () => sp().pause(), spResume: () => sp().resume(),
-  soloKey: (k) => soloist.setKey(String(k).trim()), soloStart: () => soloist.startSoloist(),
+  soloKey: (k) => soloist.setKey(String(k).trim()), soloStart: () => soloist.startSoloist(), webOpen: () => web.openWindow(), webStart: () => web.startWeb(),
   spSeek: (s) => sp().seek(s), spVolume: (v) => sp().volume(v), spState: () => sp().state(),
   lyrics: (t) => (S().lyrics === 'off' ? null : lyrics.getLyrics(t.path && !localOk(t.path) ? { ...t, path: '' } : t, S().lyrics, S().lyricsSave)),
   setLyrics: (t, text) => lyrics.setLyrics(t, text),
@@ -396,7 +403,7 @@ const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', mjs: 't
 app.on('second-instance', (_e, argv) => { if (win && !win.isDestroyed()) showWindow(); const f = fromArgs(argv); if (f.length) openFiles(f); });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => { quitting = true; for (const f of files) try { f.flush(); } catch {} });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); soloist.stopSoloist(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); soloist.stopSoloist(); web.killWeb(); });
 
 let updatedFrom = null;
 app.whenReady().then(async () => {
@@ -406,6 +413,7 @@ app.whenReady().then(async () => {
   spotify.initSpotify(secrets, () => S().spotifyClientId.trim(), () => send('spotify', false));
   soloist.initSoloist(path.join(data, 'soloist'), (s) => send('soloist', s), () => (S().muted ? 0 : S().volume));
   if (S().spotifyPlayer === 'solo') soloist.startSoloist().catch(() => {});
+  web.initWeb(path.join(data, 'spotify-web'), (s) => send('web', s), () => (S().muted ? 0 : S().volume), () => S().ownExtensions, app.isPackaged ? '' : process.env.TOASTI_SPOTIFY_PAGE);
   toOpen = fromArgs(process.argv);
 
   const ui = path.join(ROOT, 'dist-ui');
