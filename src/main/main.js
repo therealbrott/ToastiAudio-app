@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { JsonFile } from './store.js';
-import { DEFAULTS, LOOK_KEYS, cleanSettings } from '../shared/settings.js';
+import { DEFAULTS, GLOBAL_KEYS, LOOK_KEYS, cleanSettings } from '../shared/settings.js';
 import { isAudio, isPlaylist } from './formats.js';
 import { readTrack } from './tags.js';
 import { clearCache, cover, forgetArt, handleMedia, initMedia } from './media.js';
@@ -16,10 +16,12 @@ import { findAlbums } from './albums.js';
 import { loadPlaylist, toM3u } from './playlists.js';
 import * as lyrics from './lyrics.js';
 import * as spotify from './spotify.js';
+import * as soloist from './soloist.js';
 import * as youtube from './youtube.js';
 import * as remote from './remote.js';
 import * as importer from './importer.js';
 import * as updates from './updates.js';
+import { freshenExtensions, initExtensions, isExtension, syncExtensions } from './extensions.js';
 import { initSafe, localOk, onDrive, shareOf } from './safe.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -49,6 +51,7 @@ const lowPower = () => S().performance === 'on' || (S().performance === 'auto' &
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'toasti', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, codeCache: true } }]);
 if (!S().gpu) app.disableHardwareAcceleration();
+if (!S().mediaCard) app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 let win, tray, mini = false, quitting = false, ytPort = 0, scanning = null, toOpen = [];
@@ -106,6 +109,7 @@ async function expand(paths) {
 
 // Spotify songs become your own files or YouTube Music songs, so the Spotify app can stay closed.
 const swap = (tracks) => importer.build([{ name: 'x', songs: tracks }], library.data.tracks, found.data, true).lists[0].tracks;
+const sp = () => (S().spotifyPlayer === 'solo' ? soloist : spotify);
 const inside = (r) => { if (S().spotifyPlayer !== 'here') return r; youtube.warm(); return { ...r, tracks: swap(r.tracks) }; };
 
 async function link(url) {
@@ -155,13 +159,20 @@ async function syncRemote() {
   });
 }
 
-const KEYS = { keyToggle: 'toggle', keyNext: 'next', keyPrev: 'prev', keyLouder: 'louder', keyQuieter: 'quieter', keyShow: 'show' };
+// Electron's own names for the keys whose names differ.
+const ACCEL = { Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`' };
+const accel = (c) => c.split('+').map((k) => ACCEL[k] || k.replace(/^Num/, 'num')).join('+');
+const act = (c) => {
+  if (c === 'show') return win.isVisible() && !win.isMinimized() && win.isFocused() ? win.hide() : showWindow();
+  if (c === 'lyrics' || c === 'mini') showWindow();
+  send('remote', c);
+};
 function hotkeys(on = true) {
   globalShortcut.unregisterAll();
   const taken = [];
-  if (on && S().globalKeys) for (const [k, c] of Object.entries(KEYS)) {
+  if (on && S().globalKeys) for (const [k, c] of Object.entries(GLOBAL_KEYS)) {
     if (!S()[k]) continue;
-    let ok = false; try { ok = globalShortcut.register(S()[k], () => (c === 'show' ? (win.isVisible() && !win.isMinimized() && win.isFocused() ? win.hide() : showWindow()) : send('remote', c))); } catch {}
+    let ok = false; try { ok = globalShortcut.register(accel(S()[k]), () => act(c)); } catch {}
     if (!ok) taken.push(k);
   }
   if (on) send('taken', taken);
@@ -208,7 +219,7 @@ function applySystem(changed) {
   if (has('alwaysOnTop')) win.setAlwaysOnTop(s.alwaysOnTop);
   if (has('zoom')) win.webContents.setZoomFactor(s.zoom / 100);
   if ((has('startWithWindows') || has('startInTray')) && app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.startWithWindows, args: s.startInTray ? ['--tray'] : [] });
-  if (!changed || Object.keys(changed).some((k) => k === 'globalKeys' || k in KEYS)) hotkeys();
+  if (!changed || Object.keys(changed).some((k) => k === 'globalKeys' || k in GLOBAL_KEYS)) hotkeys();
   if (has('followWindows') && s.followWindows) { nativeTheme.themeSource = 'system'; send('night', nativeTheme.shouldUseDarkColors); }
   if (has('bg') || has('text') || has('followWindows')) {
     const n = parseInt(s.bg.slice(1), 16), light = ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140;
@@ -219,13 +230,15 @@ function applySystem(changed) {
 }
 
 const calls = {
-  boot: () => ({ settings: S(), playlists: lists.data, tracks: library.data.tracks, queue: S().remember || S().rememberSong ? queue.data : null, weak, lowPower: lowPower(), version: app.getVersion(), ytPort, spotify: spotify.connected(), redirect: spotify.REDIRECT, scanning: !!scanning, night: nativeTheme.shouldUseDarkColors, update: updates.updateState(), updatedFrom }),
+  boot: () => ({ settings: S(), playlists: lists.data, tracks: library.data.tracks, queue: S().remember || S().rememberSong ? queue.data : null, weak, lowPower: lowPower(), version: app.getVersion(), ytPort, spotify: spotify.connected(), redirect: spotify.REDIRECT, scanning: !!scanning, night: nativeTheme.shouldUseDarkColors, soloist: soloist.soloistState(), update: updates.updateState(), updatedFrom }),
   ready: () => { const f = toOpen; toOpen = []; if (f.length) openFiles(f); if (S().scanOnStart && S().folders.length) scan(); else lookup(); },
   set: async (patch) => {
     const c = cleanSettings(patch);
+    delete c.ownExtensions; // these only come from the folder picker
     settings.data = { ...S(), ...c }; settings.save();
     applySystem(c);
     if (c.findAlbums) lookup();
+    if ('spotifyPlayer' in c) c.spotifyPlayer === 'solo' ? soloist.startSoloist().catch(() => {}) : soloist.stopSoloist();
     if ('performance' in c) send('power', lowPower());
     if ('remoteOn' in c || 'remotePort' in c) try { await syncRemote(); } catch (e) {
       settings.data.remoteOn = false; settings.save();
@@ -233,7 +246,7 @@ const calls = {
     }
     return c;
   },
-  resetSettings: () => { settings.set({ ...structuredClone(DEFAULTS), folders: S().folders, spotifyClientId: S().spotifyClientId }); applySystem(); syncRemote(); send('power', lowPower()); return S(); },
+  resetSettings: () => { settings.set({ ...structuredClone(DEFAULTS), breadAsked: true, folders: S().folders, spotifyClientId: S().spotifyClientId }); applySystem(); soloist.stopSoloist(); syncExtensions(); syncRemote(); send('power', lowPower()); return S(); },
   savePlaylists: (l) => { if (Array.isArray(l)) lists.set(l); },
   saveQueue: (q) => queue.set(q),
   heard: (t) => { if (S().history && t?.id) played.set([{ ...t, at: Date.now() }, ...played.data].slice(0, 1000)); },
@@ -279,7 +292,7 @@ const calls = {
     const ok = (t) => t && typeof t.id === 'string' && typeof t.title === 'string' && (t.src === 'local' ? isAudio(t.path) && localOk(t.path) : t.src === 'url' ? /^https?:/.test(t.url) : ['yt', 'spotify'].includes(t.src));
     // A backup may come from someone else: it cannot open this PC up, stop updates or name another computer.
     const s = cleanSettings(j.settings);
-    for (const k of ['remoteOn', 'remotePort', 'loopback', 'updates', 'startWithWindows', ...(s.spotifyClientId ? [] : ['spotifyClientId'])]) delete s[k];
+    for (const k of ['remoteOn', 'remotePort', 'loopback', 'updates', 'startWithWindows', 'extensions', 'ownExtensions', ...(s.spotifyClientId ? [] : ['spotifyClientId'])]) delete s[k];
     if (s.bgImage && !localOk(s.bgImage)) delete s.bgImage;
     if (s.folders) s.folders = s.folders.filter((f) => localOk(f));
     return { settings: s, playlists: (Array.isArray(j.playlists) ? j.playlists : []).filter((p) => typeof p?.id === 'string' && typeof p.name === 'string' && Array.isArray(p.tracks)).map((p) => ({ id: p.id, name: p.name, tracks: p.tracks.filter(ok) })) };
@@ -298,6 +311,13 @@ const calls = {
     return hit?.ref || null;
   },
   checkUpdate: () => updates.check(true), getUpdate: () => updates.download(), installUpdate: () => { quitting = true; updates.install(); },
+  syncExtensions: () => syncExtensions(),
+  addExtension: async () => {
+    const dir = (await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: 'Choose an unpacked extension' })).filePaths[0]; if (!dir) return null;
+    if (!onDrive(dir) || !isExtension(dir)) throw new Error('That folder is not an unpacked browser extension. It needs a manifest.json file.');
+    settings.set({ ...S(), ownExtensions: [...new Set([...S().ownExtensions, dir])] }); return S().ownExtensions;
+  },
+  dropExtension: (dir) => { settings.set({ ...S(), ownExtensions: S().ownExtensions.filter((d) => d !== dir) }); return S().ownExtensions; },
   pauseKeys: (off) => hotkeys(!off),
   storage: () => folderSize(path.join(data, 'media-cache')),
   openData: () => shell.openPath(data),
@@ -308,8 +328,9 @@ const calls = {
   link, radio,
   ytSearch: (q, kind) => youtube.search(q, kind),
   spLogin: () => spotify.login(), spLogout: () => spotify.logout(), spSearch: async (q) => inside(await spotify.search(q)), spSwap: (t) => swap([t])[0], spLists: () => spotify.playlists(),
-  spList: async (id) => inside(await spotify.playlist(id)), spPlay: (r, ms) => spotify.play(r, ms), spPause: () => spotify.pause(), spResume: () => spotify.resume(),
-  spSeek: (s) => spotify.seek(s), spVolume: (v) => spotify.volume(v), spState: () => spotify.state(),
+  spList: async (id) => inside(await spotify.playlist(id)), spPlay: (r, ms) => sp().play(r, ms), spPause: () => sp().pause(), spResume: () => sp().resume(),
+  soloKey: (k) => soloist.setKey(String(k).trim()), soloStart: () => soloist.startSoloist(),
+  spSeek: (s) => sp().seek(s), spVolume: (v) => sp().volume(v), spState: () => sp().state(),
   lyrics: (t) => (S().lyrics === 'off' ? null : lyrics.getLyrics(t.path && !localOk(t.path) ? { ...t, path: '' } : t, S().lyrics, S().lyricsSave)),
   setLyrics: (t, text) => lyrics.setLyrics(t, text),
   pickLyrics: async (t) => { const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Lyrics', extensions: ['lrc', 'txt'] }] }); if (r.canceled) return false; await lyrics.setLyrics(t, await fsp.readFile(r.filePaths[0], 'utf8')); return true; },
@@ -375,7 +396,7 @@ const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', mjs: 't
 app.on('second-instance', (_e, argv) => { if (win && !win.isDestroyed()) showWindow(); const f = fromArgs(argv); if (f.length) openFiles(f); });
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => { quitting = true; for (const f of files) try { f.flush(); } catch {} });
-app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('will-quit', () => { globalShortcut.unregisterAll(); soloist.stopSoloist(); });
 
 let updatedFrom = null;
 app.whenReady().then(async () => {
@@ -383,6 +404,8 @@ app.whenReady().then(async () => {
   initMedia(path.join(data, 'media-cache'), () => S().cacheMB, (file) => library.data.tracks.find((t) => t.path === file)?.artUrl);
   await lyrics.initLyrics(path.join(data, 'lyrics'));
   spotify.initSpotify(secrets, () => S().spotifyClientId.trim(), () => send('spotify', false));
+  soloist.initSoloist(path.join(data, 'soloist'), (s) => send('soloist', s), () => (S().muted ? 0 : S().volume));
+  if (S().spotifyPlayer === 'solo') soloist.startSoloist().catch(() => {});
   toOpen = fromArgs(process.argv);
 
   const ui = path.join(ROOT, 'dist-ui');
@@ -421,10 +444,13 @@ app.whenReady().then(async () => {
     try { return { value: await calls[name](...args) }; } catch (err) { return { error: err?.message || String(err) }; }
   });
 
+  initExtensions(session.defaultSession, path.join(data, 'extensions'), () => ({ ids: S().extensions, own: S().ownExtensions }));
+  if (S().extensions.length || S().ownExtensions.length) syncExtensions().then(freshenExtensions).catch(() => {});
   createWindow();
   tray = new Tray(icon().resize({ width: 16, height: 16, quality: 'best' }));
   tray.setToolTip('ToastiAudio');
   tray.on('click', () => (win.isVisible() && !win.isMinimized() ? toTray() : showWindow()));
+  tray.on('middle-click', () => { if (S().trayMiddle !== 'none') act(S().trayMiddle); });
   nativeTheme.on('updated', () => { if (S().followWindows) send('night', nativeTheme.shouldUseDarkColors); });
   trayMenu();
   updates.initUpdates(() => S().updates, (u) => { send('update', u); trayMenu(nowTitle); });

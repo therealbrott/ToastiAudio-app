@@ -3,7 +3,7 @@ const yes = (key, label, def, help) => ({ key, label, type: 'toggle', def, help 
 const range = (key, label, def, min, max, step, unit = '', help) => ({ key, label, type: 'range', def, min, max, step, unit, help });
 const pick = (key, label, def, options, help) => ({ key, label, type: 'select', def, options, help });
 const color = (key, label, def) => ({ key, label, type: 'color', def });
-const combo = (key, label, def) => ({ key, label, type: 'combo', def });
+const combo = (key, label, def, plain = false) => ({ key, label, type: 'combo', def, plain });
 const custom = (type, key, label, def, help) => ({ key, label, type, def, help });
 
 export const EQ_BANDS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -12,6 +12,19 @@ export const EQ_PRESETS = {
   'Treble boost': [0, 0, 0, 0, 0, 1, 2, 4, 5, 6], Vocal: [-2, -2, -1, 1, 3, 4, 3, 1, 0, -1], Rock: [4, 3, 2, 0, -1, 0, 1, 3, 4, 4],
   Electronic: [5, 4, 2, 0, -2, 1, 1, 2, 4, 5], Acoustic: [3, 3, 2, 1, 1, 1, 2, 2, 2, 1], 'Small speakers': [-6, -3, 2, 4, 3, 1, 1, 2, 3, 2], Night: [-4, -3, -1, 1, 2, 2, 1, 0, -2, -3],
 };
+
+// Everything a shortcut can do: name, keys from any program, keys inside ToastiAudio.
+const ACTIONS = {
+  toggle: ['Play or pause', 'Ctrl+Alt+Space', 'Space'], next: ['Next song', 'Ctrl+Alt+Right', 'Ctrl+Right'], prev: ['Previous song', 'Ctrl+Alt+Left', 'Ctrl+Left'],
+  louder: ['Volume up', 'Ctrl+Alt+Up', 'Ctrl+Up'], quieter: ['Volume down', 'Ctrl+Alt+Down', 'Ctrl+Down'], mute: ['Mute', '', 'M'],
+  forward: ['Skip forward', '', 'Shift+Right'], back: ['Skip back', '', 'Shift+Left'], shuffle: ['Shuffle', '', 'S'], repeat: ['Repeat', '', 'R'],
+  lyrics: ['Lyrics', '', 'L'], mini: ['Mini player', '', ''], show: ['Show or hide ToastiAudio', '', null],
+  search: ['Search', null, 'Ctrl+F'], settings: ['Settings', null, 'Ctrl+Comma'], full: ['Full screen', null, 'F11'],
+};
+const keysFor = (start, n) => Object.fromEntries(Object.entries(ACTIONS).filter(([, a]) => a[n] !== null).map(([id]) => [start + id[0].toUpperCase() + id.slice(1), id]));
+export const GLOBAL_KEYS = keysFor('key', 1), APP_KEYS = keysFor('in', 2);
+const combos = (map, n) => Object.entries(map).map(([k, id]) => combo(k, ACTIONS[id][0], ACTIONS[id][n], n === 2));
+const MOUSE = { none: 'Does nothing', ...Object.fromEntries(['toggle', 'next', 'prev', 'mute', 'forward', 'back', 'shuffle', 'repeat', 'lyrics', 'mini'].map((id) => [id, ACTIONS[id][0]])) };
 
 export const THEMES = {
   Toaster: { bg: '#1a1817', panel: '#232120', text: '#f3eee8', accent: '#ff8a3c' },
@@ -34,6 +47,7 @@ export const SECTIONS = [
     pick('nightTheme', 'Theme in dark mode', 'Toaster', Object.fromEntries(Object.keys(THEMES).map((n) => [n, n]))),
     color('bg', 'Background', '#1a1817'), color('panel', 'Panels', '#232120'), color('text', 'Text', '#f3eee8'), color('accent', 'Accent', '#ff8a3c'),
     yes('accentFromArt', 'Take the accent colour from album art', false, 'Local files and most streams.'),
+    pick('barColor', 'Progress and volume bars', 'bread', { bread: 'Baking bread', heat: 'Toaster heat', theme: 'Theme accent' }),
     custom('font', 'font', 'Font', 'Segoe UI Variable Text', 'Any font installed on this PC.'),
     range('fontSize', 'Text size', 14, 12, 19, 1, 'px'),
     range('radius', 'Corner rounding', 8, 0, 24, 1, 'px'),
@@ -100,10 +114,12 @@ export const SECTIONS = [
   ] },
   { id: 'stream', label: 'Streaming', items: [
     custom('spotify', 'spotifyClientId', 'Spotify', ''),
-    pick('spotifyPlayer', 'Play Spotify songs with', 'here', { here: 'ToastiAudio', app: 'The Spotify app' }, 'ToastiAudio plays your own file or the YouTube Music version, so Spotify can stay closed. The Spotify app needs Premium and has to be open.'),
+    pick('spotifyPlayer', 'Play Spotify songs with', 'here', { here: 'YouTube Music or my files', solo: "Spotify's own player, hidden", app: 'The Spotify app' }, 'The first works without Premium. The hidden player is the real Spotify sound with the Spotify app closed, and needs your own Premium account.'),
+    custom('soloist', 'soloist', "Set up Spotify's hidden player", null, 'Spotify calls it Soloist. ToastiAudio downloads it from Spotify, and it uses far less memory than the Spotify app.'),
     custom('import', 'import', 'Copy playlists from Spotify', null, 'Copies become ToastiAudio playlists. Songs play from your own files when you have them, or else from YouTube Music, so they work without Premium.'),
     pick('ytKind', 'YouTube Music search looks for', 'song', { song: 'Songs', video: 'Videos' }),
     yes('ytRetry', 'Try another upload when one cannot be played', true),
+    custom('extensions', 'extensions', 'Browser extensions for YouTube', [], 'SponsorBlock skips sponsor messages and other parts people have marked. It comes from its maker the first time you switch it on. Only add extensions you trust.'),
     pick('radioOrder', 'Sort radio stations by', 'clickcount', { clickcount: 'Popularity', votes: 'Votes', bitrate: 'Sound quality' }),
   ] },
   { id: 'phone', label: 'Phone remote', items: [
@@ -125,10 +141,17 @@ export const SECTIONS = [
     range('zoom', 'Interface size', 100, 70, 160, 5, '%'),
   ] },
   { id: 'keys', label: 'Shortcuts', items: [
-    yes('globalKeys', 'Use these shortcuts from any program', false),
-    combo('keyToggle', 'Play or pause', 'Ctrl+Alt+Space'), combo('keyNext', 'Next song', 'Ctrl+Alt+Right'), combo('keyPrev', 'Previous song', 'Ctrl+Alt+Left'),
-    combo('keyLouder', 'Volume up', 'Ctrl+Alt+Up'), combo('keyQuieter', 'Volume down', 'Ctrl+Alt+Down'), combo('keyShow', 'Show or hide ToastiAudio', ''),
-    custom('keyList', 'keyList', 'Inside ToastiAudio', null),
+    yes('mediaCard', "Show songs in Windows' media controls", true, 'Puts the song in the volume popup, on the lock screen and in taskbar widgets, and lets the media keys on your keyboard or headset work. Restart to apply.'),
+    yes('globalKeys', 'Use the shortcuts below from any program', false, 'They need Ctrl, Alt or the Windows key, except F13 to F24.'),
+    ...combos(GLOBAL_KEYS, 1),
+  ] },
+  { id: 'inkeys', label: 'Keys and mouse', items: [
+    ...combos(APP_KEYS, 2),
+    pick('mouseBack', 'Mouse back button', 'prev', MOUSE), pick('mouseForward', 'Mouse forward button', 'next', MOUSE),
+    pick('mouseMiddle', 'Middle-click the player bar', 'mute', MOUSE),
+    pick('mouseWheel', 'Scroll over the player bar', 'volume', { none: 'Does nothing', volume: 'Volume', seek: 'Skip back or forward', song: 'Previous or next song' }),
+    pick('trayMiddle', 'Middle-click the tray icon', 'toggle', MOUSE),
+    custom('keyReset', 'keyReset', 'Put all shortcuts back', null),
   ] },
   { id: 'updates', label: 'Updates', items: [
     pick('updates', 'Updates', 'auto', { auto: 'Download automatically', ask: 'Ask me first', off: 'Only when I check' }, 'Checked when the app opens and every few hours. Updates install when you close or restart ToastiAudio, never in the middle of a song.'),
@@ -153,9 +176,11 @@ export const SECTIONS = [
 ];
 
 export const DEFAULTS = Object.fromEntries(SECTIONS.flatMap((s) => s.items).filter((i) => i.def !== null).map((i) => [i.key, i.def]));
-Object.assign(DEFAULTS, { volume: 0.8, muted: false, repeat: 'off', shuffle: false, showPanel: true });
+Object.assign(DEFAULTS, { volume: 0.8, muted: false, repeat: 'off', shuffle: false, showPanel: true, breadAsked: false, ownExtensions: [] });
 
-export const COMBO = /^(?=.*(Ctrl|Alt|Super)\+)(Ctrl\+)?(Alt\+)?(Shift\+)?(Super\+)?([A-Z0-9]|F\d{1,2}|Space|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete)$/;
+const COMBO = /^(Ctrl\+)?(Alt\+)?(Shift\+)?(Super\+)?([A-Z0-9]|F([1-9]|1\d|2[0-4])|Space|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Comma|Period|Slash|Semicolon|Quote|Minus|Equal|BracketLeft|BracketRight|Backslash|Backquote|Num(\d|add|sub|mult|div|dec))$/;
+// Shortcuts that work everywhere need a modifier, so they never swallow normal typing.
+export const goodCombo = (c, plain) => COMBO.test(c) && (plain || /^(Shift\+)?F(1[3-9]|2[0-4])$/.test(c) || /(Ctrl|Alt|Super)\+/.test(c));
 // Drops unknown keys and wrong types, so a theme or settings file from someone else is safe to load.
 export function cleanSettings(input) {
   const items = Object.fromEntries(SECTIONS.flatMap((s) => s.items).map((i) => [i.key, i]));
@@ -164,10 +189,10 @@ export function cleanSettings(input) {
     if (!(k in DEFAULTS) || typeof v !== typeof DEFAULTS[k] || Array.isArray(v) !== Array.isArray(DEFAULTS[k])) continue;
     const it = items[k];
     if (it?.type === 'select' && !(v in it.options)) continue;
-    if (it?.type === 'combo' && v && !COMBO.test(v)) continue;
+    if (it?.type === 'combo' && v && !goodCombo(v, it.plain)) continue;
     if (it?.type === 'color' && !/^#[0-9a-f]{6}$/i.test(v)) continue;
     if (it?.type === 'range') { if (!Number.isFinite(v)) continue; out[k] = Math.min(it.max, Math.max(it.min, v)); continue; }
-    if (k === 'folders' && !v.every((f) => typeof f === 'string')) continue;
+    if (['folders', 'extensions', 'ownExtensions'].includes(k) && !v.every((f) => typeof f === 'string')) continue;
     if (k === 'eq' && (v.length !== 10 || !v.every(Number.isFinite))) continue;
     out[k] = v;
   }

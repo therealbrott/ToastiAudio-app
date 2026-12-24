@@ -19,7 +19,7 @@ button.icon { background: none; display: inline-grid; place-items: center; width
 button.icon:hover { background: var(--soft); }
 button.icon[aria-pressed='true'] { color: var(--link); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-input[type='text'], input[type='search'], select, textarea { background: var(--soft); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 11px; min-height: 34px; min-width: 0; }
+input[type='text'], input[type='password'], input[type='search'], select, textarea { background: var(--soft); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 11px; min-height: 34px; min-width: 0; }
 select option { background: var(--panel); color: var(--text); }
 ::placeholder { color: var(--dim-text); opacity: 1; }
 input[type='range'] { accent-color: var(--accent); }

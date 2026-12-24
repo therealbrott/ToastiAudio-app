@@ -5,6 +5,15 @@ export const clock = (s) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
 };
+// The shortcut a key press stands for, such as Ctrl+Alt+K. Letters follow the keyboard layout, or the key's place when the layout has other letters.
+const CODES = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', NumpadAdd: 'Numadd', NumpadSubtract: 'Numsub', NumpadMultiply: 'Nummult', NumpadDivide: 'Numdiv', NumpadDecimal: 'Numdec' };
+const SAME = new Set(['Space', 'Home', 'End', 'PageUp', 'PageDown', 'Insert', 'Delete', 'Comma', 'Period', 'Slash', 'Semicolon', 'Quote', 'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash', 'Backquote']);
+export function comboOf(e) {
+  const k = /^[a-z]$/i.test(e.key) ? e.key.toUpperCase() : /^Key([A-Z])$/.exec(e.code)?.[1] || /^Digit(\d)$/.exec(e.code)?.[1] || (/^Numpad\d$/.test(e.code) ? 'Num' + e.code.at(-1) : /^F\d+$/.test(e.code) || SAME.has(e.code) ? e.code : CODES[e.code]);
+  return k ? [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super', k].filter(Boolean).join('+') : '';
+}
+const SHOWN = { Super: 'Win', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`', Numadd: 'Num +', Numsub: 'Num -', Nummult: 'Num *', Numdiv: 'Num /', Numdec: 'Num .', PageUp: 'Page Up', PageDown: 'Page Down' };
+export const showCombo = (c) => c.split('+').map((k) => SHOWN[k] || k.replace(/^Num(?=\d)/, 'Num ')).join(' + ');
 export const spell = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} hr ${m} min` : `${m} min`; };
 export const many = (n, one, more = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : more}`;
 export const art = (t, size = 96) => (!t ? '' : t.src === 'local' ? !t.hasArt && !t.artUrl ? '' : `/media/cover?s=${size}&p=${encodeURIComponent(t.path)}${t.artUrl ? '&w=1' : ''}` : (size > 200 && t.coverBig) || t.cover || '');

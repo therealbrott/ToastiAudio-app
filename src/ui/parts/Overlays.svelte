@@ -22,6 +22,13 @@
     </form>
   </div>
 {/if}
+{#if app.settings.barColor === 'bread' && !app.settings.breadAsked && !app.mini && !app.ask}
+  <div class="bread" role="dialog" aria-label="Your bars are bread now">
+    <h2>Your bars are bread now</h2>
+    <p>The progress and volume bars bake like a baguette as they fill. It's optional. If you keep it, you can still turn it off later in Settings, under Theme.</p>
+    <div class="acts"><button class="main" onclick={() => app.set({ breadAsked: true })}>Keep the bread</button><button onclick={() => app.set({ barColor: 'theme', breadAsked: true })}>Turn it off</button></div>
+  </div>
+{/if}
 <div class="toasts" role="status">{#each app.toasts as t (t.id)}<div class="note"><span>{t.text}</span>{#if t.action}<button onclick={() => { t.action.run(); app.drop(t.id); }}>{t.action.label}</button>{/if}</div>{/each}</div>
 <style>
   .menu { position: fixed; z-index: 60; min-width: 210px; max-width: 320px; max-height: 70vh; overflow-y: auto; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--r) + 3px); box-shadow: 0 8px 28px #0007; animation: in .13s var(--ease); }
@@ -30,6 +37,7 @@
   hr { border: 0; border-top: 1px solid var(--line); margin: 5px 0; }
   .shade { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #0009; }
   .ask { width: min(460px, 90vw); display: grid; gap: 14px; padding: 22px; background: var(--panel); border-radius: calc(var(--r) + 5px); animation: in .18s var(--ease); }
+  .bread { position: fixed; z-index: 44; left: 50%; bottom: 104px; translate: -50%; width: min(430px, 92vw); display: grid; gap: 12px; padding: 20px 22px; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--r) + 5px); box-shadow: 0 8px 28px #0007; animation: up .4s cubic-bezier(.2, 1.4, .4, 1); }
   .toasts { position: fixed; z-index: 45; left: 50%; bottom: 96px; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; pointer-events: none; }
   .note { display: flex; align-items: center; gap: 12px; max-width: min(560px, 90vw); padding: 10px 16px; background: var(--text); color: var(--bg); border-radius: 14px 14px 5px 5px; pointer-events: auto; animation: up .4s cubic-bezier(.2, 1.4, .4, 1); overflow-wrap: anywhere; }
   .note button { background: color-mix(in srgb, var(--bg) 18%, transparent); min-height: 28px; }

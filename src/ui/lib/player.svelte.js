@@ -6,6 +6,14 @@ import { art, call, fits, shuffle } from './util.js';
 const engine = new Engine();
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Ten silent seconds. Windows lists whichever page plays sound, so while YouTube's page does, this keeps ToastiAudio's own name, art and buttons in front.
+function hush() {
+  const n = 80000, b = new DataView(new ArrayBuffer(44 + n)), w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); b.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); w(36, 'data'); b.setUint32(40, n, true);
+  new Uint8Array(b.buffer, 44).fill(128);
+  const el = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); el.loop = true; return el;
+}
+
 class Player {
   queue = $state.raw([]);
   index = $state(-1);
@@ -28,7 +36,14 @@ class Player {
     if (this.kind === 'engine') return engine.time;
     return this.playing ? this.#mark.time + (performance.now() - this.#mark.at) / 1000 : this.#mark.time;
   }
-  #setMark(t) { this.#mark = { time: t, at: performance.now() }; this.time = t; }
+  #setMark(t) { this.#mark = { time: t, at: performance.now() }; this.time = t; this.#place(t); }
+  // Tells Windows where the song is, only when its own guess would be off.
+  #place(at, force) {
+    const d = this.duration, rate = (this.kind !== 'spotify' && app.settings.speed) || 1, p = this.placed, now = performance.now();
+    if (!force && p && p.d === d && p.rate === rate && Math.abs(p.at + (this.playing ? (now - p.now) / 1000 * rate : 0) - at) < 1.2) return;
+    this.placed = { at, now, d, rate };
+    try { d > 0 && !this.track?.live ? navigator.mediaSession.setPositionState({ duration: d, playbackRate: rate, position: Math.min(Math.max(0, at), d) }) : navigator.mediaSession.setPositionState(); } catch {}
+  }
 
   start(b) {
     Object.assign(engine.on, {
@@ -48,17 +63,20 @@ class Player {
       if (app.settings.autoplay) this.toggle();
     }
     const ms = navigator.mediaSession;
-    for (const [k, f] of [['play', () => this.toggle(true)], ['pause', () => this.toggle(false)], ['nexttrack', () => this.next()], ['previoustrack', () => this.prev()], ['seekto', (d) => this.seek(d.seekTime)], ['seekforward', () => this.skip(1)], ['seekbackward', () => this.skip(-1)]]) try { ms.setActionHandler(k, f); } catch {}
+    for (const [k, f] of [['play', () => this.toggle(true)], ['pause', () => this.toggle(false)], ['nexttrack', () => this.next()], ['previoustrack', () => this.prev()], ['seekto', (d) => this.seek(d.seekTime)], ['seekforward', () => this.skip(1)], ['seekbackward', () => this.skip(-1)], ['stop', () => this.toggle(false)]]) try { ms.setActionHandler(k, f); } catch {}
     $effect.root(() => {
       $effect(() => { engine.apply({ ...app.settings, eq: [...app.settings.eq], eqOn: app.settings.eqOn && fits(app.settings.eqFor, this.track) }); });
       $effect(() => { const v = app.settings.muted ? 0 : app.settings.volume, k = this.kind; if (k === 'yt') this.#toYt({ cmd: 'volume', v: v * 100 }); if (k === 'spotify') { clearTimeout(this.vt); this.vt = setTimeout(() => call('spVolume', v), 250); } });
       $effect(() => { const v = app.settings.speed; if (this.kind === 'yt') this.#toYt({ cmd: 'rate', v }); });
       $effect(() => { const want = app.settings.loopback && app.settings.visualizer !== 'off' && fits(app.settings.vizFor, this.track) && !app.low && this.playing && (this.kind === 'yt' || this.kind === 'spotify'); engine.listen(want).catch(() => {}); });
       $effect(() => {
-        const t = this.track, on = this.playing;
+        // The Spotify app shows its own songs to Windows. Its hidden player leaves that to ToastiAudio.
+        const t = this.track, on = this.playing, solo = app.settings.spotifyPlayer === 'solo';
         call('playing', on, t ? [t.title, t.artist].filter(Boolean).join(' by ') : '', t && { id: t.id, title: t.title, artist: t.artist, album: t.album, path: t.path });
         ms.playbackState = on ? 'playing' : 'paused';
-        if (t && this.kind === 'engine') this.#card(t);
+        if (!t) { ms.metadata = null; this.carded = ''; } else if (this.kind !== 'spotify' || solo) this.#card(t);
+        untrack(() => this.#place(this.now(), true));
+        if (this.kind === 'yt' || (solo && this.kind === 'spotify')) { this.quiet ||= hush(); on ? this.quiet.play().catch(() => {}) : this.quiet.pause(); } else if (this.quiet) { this.quiet.pause(); this.quiet.removeAttribute('src'); this.quiet.load(); this.quiet = null; }
       });
       $effect(() => { if (app.settings.taskbarProgress) call('progress', this.duration ? Math.round((this.time / this.duration) * 100) / 100 : 0, !this.playing); });
       $effect(() => { call('screenOn', app.settings.screenOn && this.playing && app.view.name === 'lyrics' && !app.mini); });
@@ -69,17 +87,20 @@ class Player {
     });
     setInterval(() => { if (this.playing) { this.save(); if (app.settings.remoteOn) this.share(); } }, 10000);
   }
-  // Windows' media popup only accepts art as a blob.
+  // Windows takes web art as it is, but art from this PC only as a blob.
   async #card(t) {
-    if (this.carded === t) return;
-    this.carded = t;
+    const key = t.id + art(t, 320);
+    if (this.carded === key) return;
+    this.carded = key;
     const meta = (artwork) => { navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album || '', artwork }); };
+    const url = art(t, 320);
+    if (/^https:/.test(url)) return meta([{ src: url }]);
     meta([]);
-    if (t.src !== 'local' || !art(t)) return;
-    const r = await fetch(art(t, 320)).catch(() => null);
-    if (!r?.ok || this.carded !== t) return;
+    if (!url) return;
+    const r = await fetch(url).catch(() => null);
+    if (!r?.ok || this.carded !== key) return;
     URL.revokeObjectURL(this.cardUrl); this.cardUrl = URL.createObjectURL(await r.blob());
-    if (this.carded === t) meta([{ src: this.cardUrl, type: 'image/jpeg' }]);
+    if (this.carded === key) meta([{ src: this.cardUrl, type: 'image/jpeg' }]);
   }
   save() {
     const { remember: all, rememberSong: song } = app.settings, t = this.track;
@@ -193,7 +214,7 @@ class Player {
   }
   #tick(t, d) {
     if (this.kind !== 'engine') return;
-    this.time = t;
+    this.time = t; this.#place(t);
     if (!Number.isFinite(d) || !this.playing || app.settings.repeat === 'one' || this.sleepAt === -1) return;
     const i = this.#after(), n = this.queue[i], left = (d - t) / app.settings.speed;
     if (!n || n.src !== 'local' || i === this.index) return;
@@ -234,9 +255,12 @@ class Player {
   command(c, v) {
     const num = Number.isFinite(v);
     ({ toggle: () => this.toggle(), next: () => this.next(), prev: () => this.prev(), seek: () => num && this.seek(v), volume: () => num && this.volume(v), louder: () => this.volume(app.settings.volume + 0.05), quieter: () => this.volume(app.settings.volume - 0.05),
+      mute: () => app.set({ muted: !app.settings.muted }), forward: () => this.skip(1), back: () => this.skip(-1), lyrics: () => app.go(app.view.name === 'lyrics' ? 'songs' : 'lyrics'), mini: () => { app.mini = !app.mini; call('mini', app.mini); },
       shuffle: () => this.setShuffle(!app.settings.shuffle), repeat: () => this.cycleRepeat(), jump: () => Number.isInteger(v) && this.jump(v), play: () => { this.playNext([v]); if (this.track !== v) this.next(); }, queue: () => this.add([v]) })[c]?.();
   }
 
+  // Browser extensions only reach pages opened after them.
+  freshYt() { if (!this.ytUsed) return; const on = this.kind === 'yt' && this.playing, at = this.now(); this.ytUsed = false; this.frame = null; if (this.kind === 'yt') { this.playing = false; this.cold = true; this.#setMark(at); if (on) setTimeout(() => this.toggle(true), 100); } }
   #toYt(m) { this.frame?.contentWindow ? this.frame.contentWindow.postMessage(m, new URL(this.frame.src).origin) : (this.ytWait ||= []).push(m); }
   attach(frame) {
     frame.addEventListener('load', () => { this.frame = frame; const w = this.ytWait || []; this.ytWait = null; w.forEach((m) => this.#toYt(m)); }, { once: true });

@@ -10,7 +10,7 @@ const clean = (s) => words(String(s || '').replace(/ - [^-]*\b(remaster(ed)?|ver
 const names = (s) => String(s || '').split(/,|&|;|\bfeat\b|\band\b|\bx\b/i).map(clean).filter(Boolean);
 const sameArtist = (a, b) => { const x = names(a), y = names(b); return x.some((p) => y.some((q) => p === q || (p.length > 3 && q.length > 3 && (p.includes(q) || q.includes(p))))); };
 
-export function unzip(buf) {
+export function unzip(buf, want = /\.json$/i) {
   let end = buf.length - 22;
   while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
   if (end < 0) throw new Error('That zip file is damaged');
@@ -19,7 +19,7 @@ export function unzip(buf) {
     if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('That zip file is damaged');
     const how = buf.readUInt16LE(p + 10), size = buf.readUInt32LE(p + 20), nl = buf.readUInt16LE(p + 28), at = buf.readUInt32LE(p + 42);
     const name = buf.toString('utf8', p + 46, p + 46 + nl);
-    if (/\.json$/i.test(name)) {
+    if (want.test(name)) {
       const from = at + 30 + buf.readUInt16LE(at + 26) + buf.readUInt16LE(at + 28), raw = buf.subarray(from, from + size);
       out.set(path.posix.basename(name), how === 8 ? inflateRawSync(raw, { maxOutputLength: 200e6 }) : raw);
     }

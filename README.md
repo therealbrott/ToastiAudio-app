@@ -14,7 +14,7 @@ Then choose **Find music on this PC**, or drop files on the window.
 | --- | --- | --- |
 | Your files | MP3, FLAC, WAV, M4A, AAC, OGG, Opus and WebM play directly. WMA, AIFF, ALAC, APE, WavPack, TTA, DSD, AC3, DTS, AU, tracker modules (IT, XM, S3M, MOD, MO3) and game music (NSF, SPC, VGM) are converted once, then reused. | Nothing |
 | YouTube Music | YouTube's own embedded player. The video stays visible, and YouTube may show ads. | Internet |
-| Spotify | Search and playlists come from Spotify. ToastiAudio plays your own file or the YouTube Music version, so the Spotify app stays closed. You can switch to the Spotify app in settings, which needs Premium. | The setup below |
+| Spotify | Search and playlists come from Spotify. ToastiAudio plays your own file or the YouTube Music version, so the Spotify app stays closed. With Premium you can use Spotify's own player instead, hidden or as the app. | The setup below |
 | Radio | Station search, or paste a stream link. | Internet |
 
 Playlists: open M3U, M3U8, PLS, XSPF and CUE files, or paste a YouTube or Spotify playlist link. Save any playlist as M3U8. A CUE file opens the audio it points to but does not split it into tracks. MIDI files are not supported.
@@ -33,9 +33,21 @@ No Client ID? **Settings, Streaming, Open Spotify data file** reads the zip Spot
 
 Spotify asks you to sign in again about every 180 days.
 
+### Real Spotify sound with the app closed
+
+This needs your own Premium account. Under **Settings, Streaming**, set **Play Spotify songs with** to **Spotify's own player, hidden**, then follow the three steps there. ToastiAudio downloads [Spotify Soloist](https://developer.spotify.com/documentation/soloist) from Spotify, and you make your own key for it. Do not share the key.
+
 ## Updates
 
 ToastiAudio checks for a new version when it opens and installs it when you close the app. You can make it ask first, or turn that off, under **Settings, Updates**.
+
+## Windows media controls and shortcuts
+
+ToastiAudio shows the song, artist and cover in the Windows media controls, so media keys and taskbar widgets can control it. Shortcuts that work from other programs are off until you turn them on under **Settings, Shortcuts**. Keys and mouse buttons inside the window are under **Settings, Keys and mouse**.
+
+## Browser extensions
+
+**Settings, Streaming** can add SponsorBlock to the YouTube player, or your own unpacked extension. uBlock Origin Lite does not work in the engine ToastiAudio runs on.
 
 ## Lyrics and captions
 
@@ -58,11 +70,15 @@ Turn it on under **Settings, Phone remote** and scan the code while your phone i
 | LRCLIB | Title, artist, album and length of the song you play | Settings, Lyrics |
 | Deezer | Title and artist of songs with no album or art | Settings, Music folders |
 | YouTube, Spotify, Radio Browser | Your searches and what you play there | Do not use them |
+| GitHub | A check for new versions, and the SponsorBlock download if you add it | Settings, Updates |
+| SponsorBlock | Which YouTube video you play, as a shortened code | Off by default |
 | Hugging Face | A model download, never your audio | Auto captions are off by default |
 
 There are no accounts, analytics or ads in ToastiAudio itself.
 
 ## Keys
+
+You can change these in settings.
 
 | Key | Does |
 | --- | --- |

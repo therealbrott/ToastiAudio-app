@@ -11,6 +11,7 @@ class App {
   toasts = $state([]);
   menu = $state.raw(null);
   ask = $state.raw(null);
+  solo = $state.raw({ step: 'off' });
   scan = $state({ on: false, done: 0 });
   lookup = $state({ n: 0, of: 0 });
   low = $state(false);
@@ -123,6 +124,7 @@ export async function boot() {
   on('spotify', (v) => { app.spotify = v; app.spLists = []; });
   let dark = b.night;
   on('night', (v) => { dark = v; app.night(v); });
+  app.solo = b.soloist; on('soloist', (s) => { app.solo = s; });
   on('taken', (l) => { app.taken = l; });
   on('copying', (x) => { app.copying = x; });
   on('goto', (name, extra) => app.go(name, extra || {}));

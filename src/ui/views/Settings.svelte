@@ -1,8 +1,8 @@
 <script>
   import { app } from '../lib/app.svelte.js';
   import { player } from '../lib/player.svelte.js';
-  import { DEFAULTS, EQ_BANDS, EQ_PRESETS, SECTIONS, THEMES } from '../../shared/settings.js';
-  import { call } from '../lib/util.js';
+  import { APP_KEYS, DEFAULTS, EQ_BANDS, EQ_PRESETS, GLOBAL_KEYS, SECTIONS, THEMES, goodCombo } from '../../shared/settings.js';
+  import { call, comboOf, showCombo } from '../lib/util.js';
   import FindMusic from '../parts/FindMusic.svelte';
   let section = $state(app.view.section || 'look'), q = $state(''), fonts = $state([]), outputs = $state([]), remote = $state.raw(null), left = $state('');
   const s = $derived(app.settings);
@@ -13,7 +13,6 @@
   });
   const set = (k, v) => app.set({ [k]: v });
   const show = (it) => (it.key === 'balance' ? (s.balance === 0 ? 'Centre' : `${Math.round(Math.abs(s.balance) * 100)}% ${s.balance < 0 ? 'left' : 'right'}`) : `${it.step < 1 ? +s[it.key].toFixed(2) : s[it.key]}${it.unit}`);
-  const KEY_HELP = [['Space', 'Play or pause'], ['Ctrl + Left / Right', 'Previous or next song'], ['Ctrl + Up / Down', 'Volume'], ['Shift + Left / Right', 'Skip back or forward'], ['M', 'Mute'], ['S', 'Shuffle'], ['R', 'Repeat'], ['L', 'Lyrics'], ['Ctrl + F', 'Search'], ['Ctrl + ,', 'Settings'], ['F11', 'Full screen']];
   let recording = $state(null), used = $state(null);
   $effect(() => { if (section === 'system' || q) call('storage').then((n) => { used = n; }); });
   $effect(() => { const want = app.view.section; if (want) { section = want; q = ''; } });
@@ -24,14 +23,28 @@
     if (e.key === 'Tab') return;
     e.preventDefault(); e.stopPropagation();
     if (e.key === 'Escape') return record(null);
-    const k = /^Key([A-Z])$/.exec(e.code)?.[1] || /^Digit(\d)$/.exec(e.code)?.[1] || (/^F\d+$/.test(e.code) ? e.code : { Space: 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Insert: 'Insert', Delete: 'Delete' }[e.code]);
-    if (!k) return;
-    if (!e.ctrlKey && !e.altKey && !e.metaKey) return app.toast('Hold Ctrl, Alt or the Windows key too');
-    const c = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super', k].filter(Boolean).join('+');
-    const other = Object.keys(s).find((x) => x !== key && /^key[A-Z]/.test(x) && s[x] === c);
+    const c = comboOf(e); if (!c) return;
+    const mine = key in APP_KEYS ? APP_KEYS : GLOBAL_KEYS;
+    if (!goodCombo(c, mine === APP_KEYS)) return app.toast('Hold Ctrl, Alt or the Windows key too');
+    const other = Object.keys(mine).find((x) => x !== key && s[x] === c);
     app.set({ [key]: c, ...(other ? { [other]: '' } : {}) }, true).then(() => record(null));
   }
   const updateText = () => { const u = app.update; return { checking: ', checking…', latest: ', up to date', available: `. ${u.version} is available`, downloading: `. Downloading ${u.version || ''} ${u.percent || 0}%`, ready: `. ${u.version} is ready`, error: `. ${u.error}` }[u.step] || ''; };
+  let fetching = $state('');
+  const EXT = { sponsorblock: 'SponsorBlock' };
+  async function extend(id, on) {
+    fetching = id;
+    await app.set({ extensions: on ? [...s.extensions, id] : s.extensions.filter((x) => x !== id) }, true);
+    const wrong = (await call('syncExtensions').catch((e) => ({ [id]: e.message })))[id];
+    if (wrong) { app.toast(`${EXT[id]} was not added: ${wrong}`); await app.set({ extensions: s.extensions.filter((x) => x !== id) }, true); }
+    fetching = ''; player.freshYt();
+  }
+  async function own(list, dir) {
+    if (!list) return;
+    app.settings.ownExtensions = list;
+    const wrong = await call('syncExtensions'); if (dir === undefined && wrong[list.at(-1)]) app.toast('That extension did not load: ' + wrong[list.at(-1)]);
+    player.freshYt();
+  }
   async function restore() {
     const b = await call('importAll'); if (!b) return;
     await app.set(b.settings, true);
@@ -53,16 +66,28 @@
   <div class="page">
     {#each shown as x (x.id)}<h1>{x.label}</h1>
       {#if x.id === 'motion' && app.low}<p class="banner">Low-power mode is on, so the visualiser and heavier animations are paused. Change it under App.</p>{/if}
-      {#each x.items as it (it.key)}
-        <div class="set" class:tall={['themes', 'eq', 'folders', 'spotify', 'import', 'keyList', 'remote'].includes(it.type)}>
+      {#each x.items.filter((i) => i.type !== 'soloist' || s.spotifyPlayer === 'solo') as it (it.key)}
+        <div class="set" class:tall={['themes', 'eq', 'folders', 'spotify', 'soloist', 'import', 'extensions', 'remote'].includes(it.type)}>
           <div class="txt"><label for="s-{it.key}">{it.label}</label>{#if it.help}<p class="sub">{it.help}</p>{/if}</div>
           <div class="ctl">
             {#if it.type === 'toggle'}<input class="lever" id="s-{it.key}" type="checkbox" role="switch" checked={s[it.key]} onchange={(e) => set(it.key, e.target.checked)} />
             {:else if it.type === 'range'}<output>{show(it)}</output><input id="s-{it.key}" type="range" min={it.min} max={it.max} step={it.step} value={s[it.key]} oninput={(e) => set(it.key, +e.target.value)} ondblclick={() => set(it.key, it.def)} title="Double-click to reset" />
             {:else if it.type === 'select'}<select id="s-{it.key}" value={s[it.key]} onchange={(e) => set(it.key, e.target.value)}>{#each Object.entries(it.options) as [v, l] (v)}<option value={v}>{l}</option>{/each}</select>
             {:else if it.type === 'color'}<code>{s[it.key]}</code><input id="s-{it.key}" type="color" value={s[it.key]} oninput={(e) => app.set({ [it.key]: e.target.value, followWindows: false })} />
-            {:else if it.type === 'combo'}{#if app.taken.includes(it.key)}<span class="sub">Used by another program</span>{/if}<button id="s-{it.key}" class:listening={recording === it.key} onclick={() => record(it.key)} onkeydown={(e) => pressed(e, it.key)} onblur={() => record(null)}>{recording === it.key ? 'Press the keys…' : s[it.key].replace('Super', 'Win').replaceAll('+', ' + ') || 'Not set'}</button>{#if s[it.key]}<button aria-label="Clear {it.label}" onclick={() => set(it.key, '')}>Clear</button>{/if}
-            {:else if it.type === 'keyList'}<dl>{#each KEY_HELP as [k, l] (k)}<dt><kbd>{k}</kbd></dt><dd>{l}</dd>{/each}</dl>
+            {:else if it.type === 'combo'}{#if app.taken.includes(it.key)}<span class="sub">Used by another program</span>{/if}<button id="s-{it.key}" class:listening={recording === it.key} onclick={() => record(it.key)} onkeydown={(e) => pressed(e, it.key)} onblur={() => record(null)}>{recording === it.key ? 'Press the keys…' : showCombo(s[it.key]) || 'Not set'}</button>{#if s[it.key]}<button aria-label="Clear {it.label}" onclick={() => set(it.key, '')}>Clear</button>{/if}
+            {:else if it.type === 'keyReset'}<button id="s-keyReset" onclick={() => { app.set(Object.fromEntries(Object.keys({ ...GLOBAL_KEYS, ...APP_KEYS }).map((k) => [k, DEFAULTS[k]]))); app.toast('Shortcuts are back to how they came'); }}>Reset shortcuts</button>
+            {:else if it.type === 'soloist'}{@const step = app.solo.step}
+              <ol class="steps">
+                <li>With your Premium account, make a key on <button class="a" onclick={() => call('openLink', 'https://developer.spotify.com/dashboard/soloist')}>Spotify's key page</button>. It is only for you, so don't share it.</li>
+                <li>Paste it here. ToastiAudio hands it to Spotify's player and keeps no copy.
+                  <form class="row" onsubmit={(e) => { e.preventDefault(); const f = e.currentTarget.elements[0], k = f.value; f.value = ''; if (k.trim()) app.try(() => call('soloKey', k)); }}><input id="s-soloist" type="password" autocomplete="off" placeholder="Key" aria-label="Spotify player key" /><button disabled={step === 'getting'}>Save key</button></form></li>
+                <li>Once only: open Spotify on your phone, on the same Wi-Fi, tap the devices button and pick ToastiAudio.</li>
+              </ol>
+              <p class="sub" role="status">{{ off: 'Not running.', getting: 'Downloading from Spotify…', key: 'Waiting for your key.', pair: 'Running. Now pick ToastiAudio in Spotify on your phone.', ready: 'Ready. You can keep the Spotify app closed.', error: app.solo.message }[step]}</p>{#if ['off', 'error'].includes(step)}<button onclick={() => app.try(() => call('soloStart'))}>Start it again</button>{/if}
+            {:else if it.type === 'extensions'}
+              {#each Object.entries(EXT) as [id, name] (id)}<label class="ext"><input class="lever" type="checkbox" role="switch" checked={s.extensions.includes(id)} disabled={!!fetching} onchange={(e) => extend(id, e.target.checked)} />{name}{#if fetching === id}<span class="sub" role="status">Getting it ready…</span>{/if}</label>{/each}
+              {#each s.ownExtensions as dir (dir)}<div class="ext"><span title={dir}>{dir.split('\\').at(-1)}</span><button onclick={() => app.try(async () => own(await call('dropExtension', dir), dir))}>Remove</button></div>{/each}
+              <button id="s-extensions" onclick={() => app.try(async () => own(await call('addExtension')))}>Add your own</button>
             {:else if it.type === 'update'}<span class="sub" role="status">{app.info.version}{updateText()}</span>{#if app.update.step === 'ready'}<button class="main" onclick={() => call('installUpdate')}>Restart and update</button>{:else if app.update.step === 'available'}<button class="main" onclick={() => call('getUpdate')}>Download {app.update.version}</button>{:else}<button id="s-update" disabled={['checking', 'downloading'].includes(app.update.step)} onclick={() => app.try(() => call('checkUpdate'))}>Check for updates</button>{/if}
             {:else if it.type === 'import'}
               <button class:main={app.spotify} disabled={!app.spotify || !!app.copying} title={app.spotify ? '' : 'Connect Spotify first'} onclick={() => app.copyIn(() => call('spImport'))}>Copy from my account</button><button id="s-import" disabled={!!app.copying} onclick={() => app.copyIn(async () => (await call('fileImport')) || { lists: [], refused: [] })}>Open Spotify data file</button>
@@ -86,10 +111,10 @@
               {#each s.folders as f (f)}<div class="folder"><span>{f}</span><button onclick={() => app.set({ folders: s.folders.filter((y) => y !== f) }, true).then(() => call('scan'))}>Remove</button></div>{/each}
               <FindMusic />{#if s.folders.length}<button disabled={app.scan.on} onclick={() => call('scan')}>{app.scan.on ? 'Checking…' : 'Rescan now'}</button>{/if}
             {:else if it.type === 'spotify'}
-              {#if app.spotify}<p>Connected. {s.spotifyPlayer === 'here' ? 'Search and playlists come from Spotify, and ToastiAudio plays the songs. You can close the Spotify app.' : 'Songs play in the Spotify app on this PC or your phone.'}</p><button onclick={async () => { await call('spLogout'); app.spotify = false; app.spLists = []; }}>Disconnect</button>
+              {#if app.spotify}<p>Connected. {s.spotifyPlayer !== 'app' ? 'Search and playlists come from Spotify, and ToastiAudio plays the songs. You can close the Spotify app.' : 'Songs play in the Spotify app on this PC or your phone.'}</p><button onclick={async () => { await call('spLogout'); app.spotify = false; app.spLists = []; }}>Disconnect</button>
               {:else}<p>Paste a Client ID once, then sign in with your own Spotify account to search it and see your playlists.</p>
                 <div class="row"><input id="s-spotifyClientId" type="text" placeholder="Client ID" aria-label="Client ID" value={s.spotifyClientId} oninput={(e) => set('spotifyClientId', e.target.value.trim())} /><button class="main" disabled={!s.spotifyClientId} onclick={() => app.connectSpotify()}>Connect Spotify</button></div>{#if app.spWaiting}<p class="sub" role="status">Finish signing in in your browser.</p>{/if}
-                <details><summary>Where do I get a Client ID?</summary><p class="sub">Ask the friend who shared ToastiAudio, who also has to add you under User Management. Or, with Premium, create an app in the <button class="a" onclick={() => call('openLink', 'https://developer.spotify.com/dashboard')}>Spotify developer dashboard</button> with Web API ticked and the redirect URI <code class="copy">{app.info.redirect}</code> <button onclick={() => { navigator.clipboard.writeText(app.info.redirect); app.toast('Copied'); }}>Copy</button></p></details>{/if}
+                <details><summary>Where do I get a Client ID?</summary><p class="sub">Spotify only lets Premium accounts make one, for themselves and up to five people they add under User Management. So use your own, or ask a friend with Premium to share theirs and add you. Without either, you can still copy your playlists with a Spotify data file, below. To make one, create an app in the <button class="a" onclick={() => call('openLink', 'https://developer.spotify.com/dashboard')}>Spotify developer dashboard</button> with Web API ticked and the redirect URI <code class="copy">{app.info.redirect}</code> <button onclick={() => { navigator.clipboard.writeText(app.info.redirect); app.toast('Copied'); }}>Copy</button></p></details>{/if}
             {:else if it.type === 'remote'}
               {#if remote?.length}<div class="qr">{#each remote.slice(0, 1) as r (r.ip)}<img src={r.qr} alt="Code to scan with your phone camera" width="200" height="200" /><div><p>Scan this with your phone camera while it is on the same Wi-Fi.</p><p class="sub">Anyone with this code can control playback, so share it only with people you trust.</p><button onclick={async () => { await call('remoteReset'); remote = await call('remoteInfo'); app.toast('Old phones are disconnected. Scan the new code.'); }}>Disconnect all phones</button></div>{/each}</div>
                 {#if remote.length > 1}<p class="sub">Not connecting? This PC has more than one network. Try:</p><div class="qr">{#each remote.slice(1) as r (r.ip)}<figure><img src={r.qr} alt="Code for {r.ip}" width="130" height="130" /><figcaption class="sub">{r.ip}</figcaption></figure>{/each}</div>{/if}
@@ -118,7 +143,9 @@
   .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; width: 100%; } .themes button { display: grid; gap: 8px; padding: 9px; text-align: start; border: 2px solid var(--line); font-size: .93em; } .themes button:hover { border-color: var(--text); } .themes button[aria-pressed='true'] { border-color: var(--accent); } .themes i { display: grid; align-items: end; height: 34px; border-radius: 5px; overflow: hidden; } .themes u { height: 5px; width: 62%; }
   .eq { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); width: 100%; } .eq.off { opacity: .6; } .eq label { display: grid; justify-items: center; gap: 5px; font-size: .86em; } .eq input { writing-mode: vertical-lr; direction: rtl; height: 150px; width: 24px; } .eq output { min-width: 0; } .acts button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
   .folder { display: flex; align-items: center; gap: 12px; width: 100%; } .folder span { flex: 1; overflow-wrap: anywhere; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 7px 18px; margin: 0; } dt, dd { margin: 0; } kbd { font: inherit; background: var(--soft); padding: 2px 8px; border-radius: 5px; } .listening { outline: 2px solid var(--accent); }
+  .steps { margin: 0; padding-left: 20px; display: grid; gap: 10px; width: 100%; } .steps .row { margin-top: 8px; }
+  .ext { display: flex; align-items: center; gap: 12px; width: 100%; }
+  .listening { outline: 2px solid var(--accent); }
   details { width: 100%; max-width: 64ch; } summary { cursor: pointer; } .a { background: none; padding: 0; min-height: 0; color: var(--link); text-decoration: underline; } .row { display: flex; gap: 8px; width: 100%; } .row input { flex: 0 1 360px; min-width: 0; } .row button { white-space: nowrap; flex: none; }
   .qr { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; } .qr > div { flex: 1; min-width: 200px; display: grid; gap: 10px; justify-items: start; } .qr img { border-radius: 8px; display: block; } figure { margin: 0; text-align: center; }
   .banner { background: var(--panel); border-radius: var(--r); padding: 10px 14px; margin-bottom: 8px; }

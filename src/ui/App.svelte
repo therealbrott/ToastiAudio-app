@@ -2,7 +2,8 @@
   import { app } from './lib/app.svelte.js';
   import { player } from './lib/player.svelte.js';
   import { words } from './lib/words.svelte.js';
-  import { accentFrom, art, call, collator, match, many, spell } from './lib/util.js';
+  import { accentFrom, art, call, collator, comboOf, match, many, spell } from './lib/util.js';
+  import { APP_KEYS } from '../shared/settings.js';
   import Sidebar from './parts/Sidebar.svelte';
   import PlayerBar from './parts/PlayerBar.svelte';
   import NowPanel from './parts/NowPanel.svelte';
@@ -46,18 +47,19 @@
   }
   function keys(e) {
     if (e.key === 'Escape') { if (app.menu) app.menu = null; else if (app.ask) app.ask = null; else if (app.mini) { app.mini = false; call('mini', false); } return; }
-    if (e.ctrlKey && e.key === 'f') { e.preventDefault(); search?.focus(); return; }
-    if (e.ctrlKey && e.key === ',') return app.go('settings');
-    if (e.key === 'F11') return call('fullscreen');
-    if (e.target.closest?.('input:not([type=range]):not([type=checkbox]), textarea, select') || app.ask) return;
-    const on = { ' ': () => player.toggle(), m: () => app.set({ muted: !app.settings.muted }), s: () => player.setShuffle(!app.settings.shuffle), r: () => player.cycleRepeat(), l: () => app.go(v.name === 'lyrics' ? 'songs' : 'lyrics') };
-    if (e.ctrlKey && { ArrowRight: 1, ArrowLeft: 1, ArrowUp: 1, ArrowDown: 1 }[e.key]) { e.preventDefault(); ({ ArrowRight: () => player.next(), ArrowLeft: () => player.prev(), ArrowUp: () => player.volume(app.settings.volume + .05), ArrowDown: () => player.volume(app.settings.volume - .05) })[e.key](); return; }
-    if (e.shiftKey && e.key === 'ArrowRight') return player.skip(1);
-    if (e.shiftKey && e.key === 'ArrowLeft') return player.skip(-1);
-    if (!e.ctrlKey && !e.altKey && on[e.key] && !(e.key === ' ' && e.target.closest?.('button'))) { e.preventDefault(); on[e.key](); }
+    const c = !e.defaultPrevented && comboOf(e), a = c && APP_KEYS[Object.keys(APP_KEYS).find((k) => app.settings[k] === c)];
+    if (!a) return;
+    const own = { search: () => search?.focus(), settings: () => app.go('settings'), full: () => call('fullscreen') };
+    if (!own[a] && (app.ask || e.target.closest?.('input:not([type=range]):not([type=checkbox]), textarea, select'))) return;
+    if (c === 'Space' && e.target.closest?.('button')) return;
+    e.preventDefault();
+    if (e.repeat && !['louder', 'quieter', 'forward', 'back'].includes(a)) return;
+    own[a] ? own[a]() : player.command(a);
+  }
+  function side(e) { const a = app.settings[{ 3: 'mouseBack', 4: 'mouseForward' }[e.button]]; if (!a) return; e.preventDefault(); if (a !== 'none') player.command(a);
   }
 </script>
-<svelte:window onkeydown={keys} />
+<svelte:window onkeydown={keys} onmouseup={side} />
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="app" class:panel={app.settings.showPanel} class:mini={app.mini} ondragover={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); dropping = true; } }} ondragleave={(e) => { if (!e.relatedTarget) dropping = false; }} ondrop={(e) => e.dataTransfer.types.includes('Files') && drop(e)}>
   <div class="backdrop"></div>
