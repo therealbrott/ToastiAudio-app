@@ -71,6 +71,7 @@
     {#snippet find()}{#if ['songs', 'liked', 'history', 'playlist', 'group', 'albums', 'artists'].includes(v.name)}<label class="find"><Icon name="search" size={16} /><input bind:this={search} type="search" placeholder="Search {title || v.name}" aria-label="Search" bind:value={app.query} /></label>{/if}{/snippet}
     {#if app.lookup.of}<span class="scan" role="status">Finding albums and art, {app.lookup.n} of {app.lookup.of}</span>{:else if app.scan.on}<span class="scan" role="status">Checking your music{app.scan.done ? `, ${many(app.scan.done, 'file')}` : ''}</span>{/if}
     {#if app.update.step === 'ready'}<button class="main fresh" title="Restarts ToastiAudio and installs {app.update.version}" onclick={() => app.installNow()}>Restart to update</button>{/if}
+    {#if !app.mini}<button class="icon gear" class:on={v.name === 'settings'} aria-label="Settings" title="Settings" aria-current={v.name === 'settings' ? 'page' : undefined} onclick={() => app.go('settings')}><Icon name="settings" size={18} /></button>{/if}
   </header>
   <Sidebar />
   <main>
@@ -116,13 +117,14 @@
   :global([data-image='true']) .backdrop { display: block; }
   .backdrop::before { content: ''; position: absolute; inset: calc(var(--blur) * -2); background: var(--bg-image) center/cover; filter: blur(var(--blur)); }
   .backdrop::after { content: ''; position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) var(--dim), transparent); }
-  header { grid-area: head; display: flex; align-items: center; gap: 16px; padding: 0 150px 0 16px; -webkit-app-region: drag; }
+  header { grid-area: head; display: flex; align-items: center; gap: 16px; padding: 0 142px 0 16px; -webkit-app-region: drag; }
   header > :global(label) { -webkit-app-region: no-drag; }
   .brand { display: flex; align-items: center; gap: 9px; width: 180px; font: 600 1.08em var(--head); white-space: nowrap; }
   .find { display: flex; align-items: center; gap: 8px; flex: 0 1 380px; background: var(--soft); border-radius: var(--r); padding: 0 11px; min-width: 0; }
   .find input { flex: 1; background: none; border: 0; outline: 0; padding: 0; min-height: 30px; }
   .find:focus-within { outline: 2px solid var(--accent); }
   .fresh { -webkit-app-region: no-drag; margin-left: auto; min-height: 28px; white-space: nowrap; }
+  .gear { -webkit-app-region: no-drag; flex: none; width: 40px; height: 32px; min-height: 0; margin-left: auto; } .fresh + .gear { margin-left: 0; } .gear.on { color: var(--link); }
   .scan { font-size: .9em; color: var(--dim-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: color-mix(in srgb, var(--bg) 100%, transparent); }
   :global([data-image='true']) main { background: none; }

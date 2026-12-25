@@ -118,7 +118,7 @@ export const SECTIONS = [
     custom('spotify', 'spotifyClientId', 'Spotify', ''),
     pick('spotifyPlayer', 'Play Spotify songs with', 'here', { here: 'YouTube Music or my files', web: "Spotify's web player, hidden", solo: "Spotify's own player (Premium)", app: 'The Spotify app (Premium)' }, 'The first is the lightest. The web player works with a free account. If Spotify cannot play a song, it comes from YouTube Music instead.'),
     custom('web', 'web', "Set up Spotify's web player", null, 'It runs in the Edge or Chrome on this PC, out of sight, and closes itself a few minutes after the music stops. It can use 1 GB of memory, so avoid it on an older PC. Free accounts still get Spotify\'s adverts and sound quality.'),
-    yes('likeSpotify', 'Keep my likes and Spotify the same', true, 'Songs you like here go to your Liked Songs on Spotify, and the other way round. It checks when the app opens and when you like something.'),
+    yes('likeSpotify', 'Keep my likes and Spotify the same', true, 'Songs you like here go to your Liked Songs on Spotify, and the other way round. It checks when the app opens, when you come back to it and when you like something.'),
     custom('likes', 'likes', 'Likes on Spotify', null),
     custom('soloist', 'soloist', "Set up Spotify's hidden player", null, 'Spotify calls it Soloist. ToastiAudio downloads it from Spotify, and it uses far less memory than the Spotify app.'),
     custom('import', 'import', 'Copy playlists from Spotify', null, 'Copies become ToastiAudio playlists. Songs play from your own files when you have them, or else from YouTube Music, so they work without Premium.'),

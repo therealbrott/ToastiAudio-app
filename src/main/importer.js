@@ -2,11 +2,15 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
+import { plain } from '../shared/mix.js';
 import { words } from '../shared/words.js';
 
 // Copies playlists out of Spotify, from the connected account or from the file Spotify sends when you ask for your data.
+const SAME = 3; // seconds
 const hash = (s) => createHash('sha1').update(s).digest('hex').slice(0, 14);
 const clean = (s) => words(String(s || '').replace(/ - [^-]*\b(remaster(ed)?|version|edit|mono|stereo|mix)\b.*$/i, '')).join(' ');
+// Live, orchestral and remixed versions are songs of their own. Only remasters count as the same one.
+const exact = (s) => plain(String(s || '').replace(/ - [^-]*\b(remaster(ed)?|mono|stereo)\b.*$/i, '').replace(/[([][^)\]]*\bremaster(ed)?\b[^)\]]*[)\]]/i, ''));
 const names = (s) => String(s || '').split(/,|&|;|\bfeat\b|\band\b|\bx\b/i).map(clean).filter(Boolean);
 const sameArtist = (a, b) => { const x = names(a), y = names(b); return x.some((p) => y.some((q) => p === q || (p.length > 3 && q.length > 3 && (p.includes(q) || q.includes(p))))); };
 
@@ -54,26 +58,34 @@ export async function readFiles(files) {
 
 // Your own files come first. The rest are looked up on YouTube Music when they are first played.
 export function build(lists, library, refs, covers = false) {
-  const mine = new Map();
-  for (const t of library) { const k = clean(t.title); if (k) mine.has(k) ? mine.get(k).push(t) : mine.set(k, [t]); }
+  const mine = new Map(), put = (k, t) => { if (k) mine.has(k) ? mine.get(k).push(t) : mine.set(k, [t]); };
+  for (const t of library) { put(exact(t.title), t); put('~' + clean(t.title), t); }
   let local = 0, online = 0;
   const out = lists.map((l) => {
-    const seen = new Set();
+    const seen = new Set(), had = new Set();
     const tracks = l.songs.map((s) => {
-      const hit = mine.get(clean(s.title))?.find((t) => sameArtist(t.artist, s.artist));
+      const full = exact(s.title), hit = mine.get(full)?.find((t) => sameArtist(t.artist, s.artist)) || mine.get('~' + clean(s.title))?.find((t) => sameArtist(t.artist, s.artist) && t.duration && s.duration && Math.abs(t.duration - s.duration) <= SAME);
       if (hit) return hit;
-      const id = 'find:' + hash(clean(s.title) + '|' + clean(s.artist)), ref = refs[id];
+      let id = 'find:' + hash(full + '|' + clean(s.artist)); if (seen.has(id) && s.ref) id += ':' + s.ref; // the same song from another album
+      seen.add(id); const ref = refs[id];
       return { id, src: 'yt', ref: ref || '', title: s.title, artist: s.artist, album: s.album || '', duration: s.duration || 0, ...(covers && s.cover ? { cover: s.cover, coverBig: s.coverBig } : ref ? { cover: `https://i.ytimg.com/vi/${ref}/mqdefault.jpg`, coverBig: `https://i.ytimg.com/vi/${ref}/hqdefault.jpg` } : {}) };
-    }).filter((t) => !seen.has(t.id) && seen.add(t.id));
+    }).filter((t) => !had.has(t.id) && had.add(t.id));
     for (const t of tracks) t.src === 'local' ? local++ : online++;
     return { id: 'plsp' + hash(l.key || l.name), name: l.name, tracks };
   });
   return { lists: out, local, online };
 }
 
-export function choose(want, found) {
-  const title = clean(want.title);
+const ODD = /\b(live|remix|cover|karaoke|instrumental|slowed|sped|nightcore|8d|reaction|tutorial|teaser|trailer|preview)\b/i;
+// The right length matters most: YouTube Music also has short clips under the same name and artist.
+export function choose(want, found, last = true) {
+  const title = clean(want.title), who = names(want.artist).filter((n) => n.length > 3), d = want.duration;
   const ok = found.filter((x) => { const t = clean(x.title); return t && title && (t === title || t.includes(title) || title.includes(t)); });
-  const near = (x) => !want.duration || !x.duration || Math.abs(x.duration - want.duration) < 12;
-  return ok.find((x) => sameArtist(x.artist, want.artist) && near(x)) || ok.find((x) => sameArtist(x.artist, want.artist)) || null;
+  const off = (x) => (d && x.duration ? Math.abs(x.duration - d) : 0), usual = (x) => ODD.test(want.title) || !ODD.test(x.title);
+  const closest = (l) => l.sort((a, b) => off(a) - off(b)), theirs = closest(ok.filter((x) => sameArtist(x.artist, want.artist)));
+  const best = theirs.find((x) => usual(x) && off(x) <= SAME);
+  if (best || !last) return best || null;
+  // Then someone else's upload that names the artist, and only then the closest length there is.
+  const others = closest(ok.filter((x) => d && x.duration && usual(x) && who.some((n) => clean(x.title).includes(n))));
+  return others.find((x) => off(x) <= SAME) || theirs.find((x) => usual(x) && off(x) < d * 0.15) || others.find((x) => off(x) < 12) || theirs[0] || null;
 }

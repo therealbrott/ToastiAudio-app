@@ -44,7 +44,7 @@ class App {
   }
   nextMini() { const m = ['app', 'card', 'bar']; return this.setMini(m[(m.indexOf(this.mini) + 1) % 3]); }
 
-  go(name, extra = {}) { this.peek = false; this.view = { name, ...extra }; if (name !== 'songs') this.query = ''; }
+  go(name, extra = {}) { this.peek = false; this.view = { name, ...extra }; if (name !== 'songs') this.query = ''; if (name === 'liked') call('lookLikes'); }
   toast(text, action) {
     const id = Math.random();
     if (this.toasts.some((t) => t.text === text)) return;

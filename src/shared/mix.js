@@ -1,5 +1,5 @@
 // The same song under different names, so a like or a repeat is spotted wherever it plays from.
-const plain = (s) => (String(s || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[([](feat|ft|with|official|lyric|audio|video|visuali)[^)\]]*[)\]]/g, ' ').replace(/['’`]/g, '').match(/[\p{L}\p{N}]+/gu) || []).join(' ');
+export const plain = (s) => (String(s || '').toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[([](feat|ft|with|official|lyric|audio|video|visuali)[^)\]]*[)\]]/g, ' ').replace(/['’`]/g, '').match(/[\p{L}\p{N}]+/gu) || []).join(' ');
 export const firstArtist = (t) => plain(String(t.artist || '').split(/,|&|;| x | feat\.? | ft\.? /i)[0]);
 export const songKey = (t) => plain(t.title) + '|' + firstArtist(t);
 

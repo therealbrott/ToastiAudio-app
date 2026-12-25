@@ -7,6 +7,7 @@
   const icons = { songs: 'songs', liked: 'liked', albums: 'album', artists: 'artist', stream: 'stream', history: 'history', lyrics: 'lyrics', settings: 'settings' };
   let busy = $state('');
   async function openSpotify(l) {
+    if (l.id === 'liked' && ['ok', 'working'].includes(app.likeState.step) && app.likes.length) return app.go('liked'); // the same songs, kept up to date
     busy = l.id;
     const r = await app.try(() => call('spList', l.id), 'Could not open that Spotify playlist');
     busy = '';
@@ -27,7 +28,7 @@
 </script>
 <nav aria-label="Main" class:tabs={app.mini === 'app'}>
   {#if app.mini === 'app'}<button class="item" class:on={app.peek} aria-pressed={app.peek} title="Now playing" onclick={() => (app.peek = !app.peek)}><Icon name="panel" size={18} /><span class="word">Now playing</span></button><button class="item" class:on={!app.peek && app.view.name === 'playlist'} title="Playlists" onclick={lists}><Icon name="folder" size={18} /><span class="word">Playlists</span></button>{/if}
-  {#each nav.filter(([id]) => id !== 'history' || app.settings.history) as [id, label] (id)}<button class="item" class:on={app.view.name === id && !app.peek} title={app.mini ? label : undefined} aria-current={app.view.name === id ? 'page' : undefined} onclick={() => app.go(id)}><Icon name={icons[id]} size={18} /><span class="word">{label}</span></button>{/each}
+  {#each nav.filter(([id]) => (id !== 'history' || app.settings.history) && (id !== 'settings' || app.mini)) as [id, label] (id)}<button class="item" class:on={app.view.name === id && !app.peek} title={app.mini ? label : undefined} aria-current={app.view.name === id ? 'page' : undefined} onclick={() => app.go(id)}><Icon name={icons[id]} size={18} /><span class="word">{label}</span></button>{/each}
   <div class="top"><h3>Playlists</h3><button class="icon" aria-label="New playlist" title="New playlist" onclick={() => (app.ask = { title: 'New playlist', value: '', button: 'Create playlist', done: (n) => app.newPlaylist(n) })}><Icon name="plus" size={17} /></button><button class="icon" aria-label="Open a playlist or song file" title="Open a playlist or song file" onclick={load}><Icon name="folder" size={17} /></button></div>
   <div class="lists">
     {#each app.playlists as p (p.id)}<button class="item" class:on={app.view.id === p.id} onclick={() => app.go('playlist', { id: p.id })} ondragover={(e) => e.preventDefault()}><span dir="auto">{p.name}</span><small>{p.tracks.length}</small></button>

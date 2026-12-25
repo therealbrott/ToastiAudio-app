@@ -293,7 +293,7 @@ const calls = {
   heard: (t) => { if (S().history && t?.id) played.set([{ ...t, at: Date.now() }, ...played.data].slice(0, 1000)); },
   likes: () => likes.likesNow(),
   like: (tracks, on) => likes.like(Array.isArray(tracks) ? tracks.slice(0, 10000) : [], !!on),
-  syncLikes: () => likes.sync(),
+  syncLikes: () => likes.sync(), lookLikes: () => likes.look(),
   history: () => { const m = new Map(library.data.tracks.map((t) => [t.id, t])); return played.data.map((t) => (m.has(t.id) ? { ...m.get(t.id), at: t.at } : t)); },
   setHistory: (l) => { if (Array.isArray(l)) played.set(l.slice(0, 1000)); },
   scan: () => scan(),
@@ -349,8 +349,9 @@ const calls = {
   ytWarm: () => youtube.warm(),
   similar: async (t) => { const id = t.src === 'yt' && t.ref ? t.ref : await calls.ytFind({ id: t.id, title: t.title, artist: t.artist, duration: t.duration }); return id ? youtube.similar(id) : []; },
   ytFind: async (t) => {
-    if (found.data[t.id]) return found.data[t.id];
-    const hit = importer.choose(t, (await youtube.search(`${t.artist} ${t.title}`, 'song')).tracks) || importer.choose(t, (await youtube.search(`${t.artist} ${t.title}`, 'video')).tracks);
+    if (found.data[t.id] && !t.again) return found.data[t.id];
+    const q = `${t.artist} ${t.title}`, songs = (await youtube.search(q, 'song')).tracks;
+    const hit = importer.choose(t, songs, false) || importer.choose(t, [...songs, ...(await youtube.search(q, 'video')).tracks]);
     if (hit) { found.data[t.id] = hit.ref; found.save(); }
     return hit?.ref || null;
   },
@@ -432,6 +433,7 @@ function createWindow() {
     process.env.TOASTI_DATA ? win.showInactive() : win.show();
   });
   const later = () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(() => { if (!win.isDestroyed()) keepBounds(); }, 500); };
+  win.on('focus', () => likes.look());
   win.on('resize', later); win.on('move', later);
   win.on('minimize', () => { if (S().minimizeToTray && tray) toTray(); });
   win.on('close', (e) => { if (!quitting && S().closeToTray) {

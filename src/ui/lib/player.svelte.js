@@ -29,7 +29,7 @@ class Player {
   engine = engine;
   frame = null;
   spBad = 0;
-  #nope = new Set(); #mixing = 0;
+  #nope = new Set(); #sized = new Set(); #mixing = 0;
   #run = 0; #poll = null; #mark = { time: 0, at: 0 }; #failed = 0; #yt = { tries: [] }; #sleep;
 
   get track() { return this.queue[this.index] || null; }
@@ -330,6 +330,7 @@ class Player {
   }
   async #ytEvent(m) {
     if (this.kind !== 'yt') return;
+    if (m.duration > 0) this.#rightLength(m.duration);
     if (m.type === 'time') { this.duration = m.duration || this.duration; this.#setMark(m.time); }
     if (m.type === 'state') {
       if (m.duration) this.duration = m.duration;
@@ -345,11 +346,23 @@ class Player {
         const r = await call('ytSearch', `${t.artist} ${t.title}`, this.#yt.tries.length % 2 ? 'song' : 'video').catch(() => null);
         if (run !== this.#run) return;
         const key = (s) => s.toLowerCase().replace(/[([].*$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-        const alt = r?.tracks.find((x) => !this.#yt.tries.includes(x.ref) && key(x.title).includes(key(t.title)) && (!t.duration || Math.abs(x.duration - t.duration) < 25));
+        const alt = r?.tracks.sort((a, b) => Math.abs(a.duration - t.duration) - Math.abs(b.duration - t.duration)).find((x) => !this.#yt.tries.includes(x.ref) && key(x.title).includes(key(t.title)) && (!t.duration || Math.abs(x.duration - t.duration) < 25));
         if (alt) { this.#yt.tries.push(alt.ref); return this.#toYt({ cmd: 'load', id: alt.ref, play: true }); }
       }
       this.#fail(t, 'is not allowed to play outside YouTube');
     }
+  }
+  // A match of the wrong length is looked up once more, which also mends ones saved by older versions.
+  async #rightLength(d) {
+    const t = this.track, run = this.#run, y = this.#yt;
+    if (y.checked || !t.id.startsWith('find:') || !t.duration || this.#sized.has(t.id)) return;
+    y.checked = true; // one try each time it plays
+    this.#sized.add(t.id);
+    if (y.tries.length > 1 || Math.abs(d - t.duration) < 12) return;
+    const ref = await call('ytFind', { id: t.id, title: t.title, artist: t.artist, duration: t.duration, again: true }).catch(() => { this.#sized.delete(t.id); return null; });
+    if (run !== this.#run || !ref || ref === t.ref || y.tries.includes(ref)) return;
+    t.ref = ref; t.cover = `https://i.ytimg.com/vi/${ref}/mqdefault.jpg`; t.coverBig = `https://i.ytimg.com/vi/${ref}/hqdefault.jpg`; app.found(t);
+    this.queue = this.queue.slice(); y.tries.push(ref); this.duration = t.duration; this.#setMark(0); this.#toYt({ cmd: 'load', id: ref, play: this.playing });
   }
   #watchSpotify(run) {
     clearInterval(this.#poll);
