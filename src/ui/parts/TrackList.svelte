@@ -31,7 +31,7 @@
     if (!picked.has(i)) { picked = new Set([i]); anchor = focus = i; }
     const idx = chosen(), list = idx.map((k) => rows[k]), one = list.length === 1 && list[0];
     app.menu = { x: e.clientX, y: e.clientY, title: one ? one.title : many(list.length, 'song'), items: [
-      { label: 'Play', run: () => (one ? (jump ? jump(i) : player.play(rows, i)) : player.play(list)) }, { label: 'Play next', run: () => player.playNext(list) }, { label: 'Add to queue', run: () => player.add(list) }, null,
+      { label: 'Play', run: () => (one ? (jump ? jump(i) : player.play(rows, i)) : player.play(list)) }, { label: 'Play next', run: () => player.playNext(list) }, { label: 'Add to queue', run: () => player.add(list) }, { label: list.every((t) => app.liked(t)) ? 'Unlike' : 'Like', run: () => app.like(list) }, null,
       { label: 'New playlist with this', run: () => (app.ask = { title: 'New playlist', value: '', button: 'Create playlist', done: (n) => app.newPlaylist(n, list) }) },
       ...app.playlists.map((p) => ({ label: `Add to ${p.name}`, run: () => app.addTo(p.id, list) })),
       ...(onremove && !sort.key ? [null, { label: jump ? 'Remove from queue' : 'Remove from this playlist', run: () => onremove(idx) }] : []),
@@ -77,7 +77,7 @@
           {#if app.settings.showCoversInLists}<Cover track={t} size={96} />{:else}<span class="n">{i + 1}</span>{/if}
           <span class="go"><Icon name={t.id === nowId && player.playing ? 'pause' : 'play'} size={18} /></span>
         </button>
-        <span class="who"><b dir="auto">{t.title}{#if t.ly && app.settings.showLyricMark}<i title={t.ly === 2 ? 'Has timed lyrics' : 'Has lyrics'}><Icon name="lyrics" size={13} /></i>{/if}</b><small dir="auto">{t.artist || 'Unknown artist'}</small></span>
+        <span class="who"><b dir="auto">{t.title}{#if jump && t.pick}<i title="Added by smart shuffle"><Icon name="spark" size={11} /></i>{/if}{#if app.liked(t)}<i title="Liked"><Icon name="liked" size={12} /></i>{/if}{#if t.ly && app.settings.showLyricMark}<i title={t.ly === 2 ? 'Has timed lyrics' : 'Has lyrics'}><Icon name="lyrics" size={13} /></i>{/if}</b><small dir="auto">{t.artist || 'Unknown artist'}</small></span>
         {#if columns}<span class="album" dir="auto">{t.album || ''}</span>{#if app.settings.showFormat}<span class="format">{t.format || { yt: 'YouTube', spotify: 'Spotify' }[t.src] || 'Web'}</span>{/if}{/if}
         <span class="duration">{t.live ? 'Live' : clock(t.duration)}</span>
       </div>

@@ -10,10 +10,13 @@
   const at = $derived(drag ?? player.time);
   const pct = $derived(live ? 0 : Math.min(100, (at / player.duration) * 100));
   const from = { yt: 'Playing from YouTube', spotify: 'Playing in Spotify' };
-  // The volume slice: soft white bread when quiet, golden, brown, then burnt at full volume.
+  // The volume slice. It starts as the same slice as in ToastiMedia, its sister app, and burns in its own way.
   const loud = $derived(s.muted ? 0 : s.volume);
-  const DONE = [[0, 255, 241, 210], [.3, 248, 217, 154], [.55, 218, 148, 66], [.75, 156, 84, 28], [.9, 84, 42, 17], [1, 28, 20, 17]];
-  const shade = (n, k = 1) => { const i = Math.max(1, DONE.findIndex((d) => d[0] >= n)), a = DONE[i - 1], b = DONE[i], f = (n - a[0]) / (b[0] - a[0]); return `rgb(${[1, 2, 3].map((c) => Math.round((a[c] + (b[c] - a[c]) * f) * k)).join(' ')})`; };
+  const DONE = [[0, 251, 239, 213], [.3, 239, 203, 142], [.6, 203, 132, 57], [.75, 156, 84, 28], [.9, 84, 42, 17], [1, 28, 20, 17]];
+  const mix = (a, b, f) => a.map((c, i) => c + (b[i] - c) * f), css = (c) => `rgb(${c.map(Math.round).join(' ')})`;
+  const toast = (n) => { n = Math.min(1, Math.max(0, n)); const i = Math.max(1, DONE.findIndex((d) => d[0] >= n)), a = DONE[i - 1], b = DONE[i]; return mix(a.slice(1), b.slice(1), (n - a[0]) / (b[0] - a[0])); };
+  const crust = $derived(css(mix(mix(toast(loud + .3), [138, 78, 30], .55), toast(loud).map((c) => c * .62), Math.min(1, Math.max(0, (loud - .6) / .3)))));
+  const SLICE = 'M50 8C78 8 94 18 94 34 94 44 88 49 84 52V84Q84 92 76 92H24Q16 92 16 84V52C12 49 6 44 6 34 6 18 22 8 50 8Z';
   const done = $derived(loud >= .98 ? 'burnt' : loud >= .8 ? 'very dark' : loud >= .55 ? 'toasted' : loud >= .25 ? 'golden' : 'bread');
   let turned = 0;
   function wheel(e) {
@@ -33,10 +36,10 @@
   <div class="bar">
     <div class="song">
       {#if t}<button class="thumb" aria-label="Show lyrics" onclick={() => app.go('lyrics')}>{#key t.id}<Cover track={t} size={96} />{/key}</button>
-        <div class="names"><b dir="auto" title={t.title}>{t.title}</b><small dir="auto">{player.loading ? (player.kind === 'spotify' ? 'Opening Spotify…' : t.src === 'yt' && !t.ref ? 'Finding it on YouTube Music…' : 'Warming up…') : t.artist || from[t.src] || 'Unknown artist'}</small></div>{:else}<p class="sub">Pick a song to start.</p>{/if}
+        <div class="names"><b dir="auto" title={t.title}>{t.title}</b><small dir="auto">{player.loading ? (player.kind === 'spotify' ? 'Opening Spotify…' : t.src === 'yt' && !t.ref ? 'Finding it on YouTube Music…' : 'Warming up…') : t.artist || from[t.src] || 'Unknown artist'}</small></div>{@const on = app.liked(t)}<button class="icon heart" class:on aria-pressed={on} aria-label="Like this song" title="{on ? 'Take out of' : 'Add to'} your liked songs (Shift+L)" onclick={() => app.like([t], !on)}><Icon name={on ? 'liked' : 'heart'} size={19} /></button>{:else}<p class="sub">Pick a song to start.</p>{/if}
     </div>
     <div class="keys">
-      <button class="icon opt" aria-pressed={s.shuffle} aria-label="Shuffle" title="Shuffle (S)" onclick={() => player.setShuffle(!s.shuffle)}><Icon name="shuffle" /></button>
+      <button class="icon opt shuf" aria-pressed={s.shuffle} aria-label={!s.shuffle ? 'Shuffle is off' : s.smart ? 'Smart shuffle is on' : 'Shuffle is on'} title={!s.shuffle ? 'Shuffle (S)' : s.smart ? 'Smart shuffle is on. Press to turn it off (S)' : 'Shuffle is on. Press for smart shuffle (S)'} onclick={() => player.nextShuffle()}><Icon name="shuffle" />{#if s.shuffle && s.smart}<i><Icon name="spark" size={11} /></i>{/if}</button>
       <button class="icon" aria-label="Previous" title="Previous (Ctrl+Left)" onclick={() => player.prev()}><Icon name="prev" size={24} /></button>
       <button class="lever" aria-label={player.playing ? 'Pause' : 'Play'} title="Play or pause (Space)" onclick={() => player.toggle()}><Icon name={player.playing ? 'pause' : 'play'} size={26} /></button>
       <button class="icon" aria-label="Next" title="Next (Ctrl+Right)" onclick={() => player.next()}><Icon name="next" size={24} /></button>
@@ -44,26 +47,33 @@
     </div>
     <div class="side">
       <span class="time">{t ? (t.live ? 'Live' : `${clock(at) || '0:00'} / ${clock(player.duration) || '…'}`) : ''}</span>
-      <button class="icon" aria-label={s.muted ? 'Unmute' : 'Mute'} title="Mute (M)" onclick={() => app.set({ muted: !s.muted })}><Icon name={s.muted || !s.volume ? 'mute' : 'volume'} /></button>
+      <button class="icon" aria-label={s.muted || !s.volume ? 'Unmute' : 'Mute'} title="Mute (M)" onclick={() => player.mute()}><Icon name={s.muted || !s.volume ? 'mute' : 'volume'} /></button>
       <span class="vol" style:--n={loud}>
         <input class="dial" type="range" min="0" max="1" step="0.01" value={s.muted ? 0 : s.volume} aria-label="Volume" aria-valuetext="{Math.round(s.volume * 100)}%" title="{Math.round(s.volume * 100)}%{s.barColor === 'bread' ? `, ${done}` : ''}" style:--v="{(s.muted ? 0 : s.volume) * 100}%" style:--n={s.muted ? 0 : s.volume} oninput={(e) => player.volume(+e.target.value)} onwheel={(e) => { e.stopPropagation(); player.volume(s.volume - Math.sign(e.deltaY) * .05); }} />
-        {#if s.barColor === 'bread'}<svg class="slice" class:burnt={done === 'burnt'} viewBox="0 0 32 30" aria-hidden="true">
-          <path fill={shade(loud, .62)} d="M7 1.5h18c4 0 6.5 2.4 6.5 5.6 0 2.3-1.2 3.9-3 4.8v13.6c0 2-1.300 3-3 3h-19c-1.700 0-3-1-3-3V11.900c-1.800-.900-3-2.500-3-4.800C.500 3.900 3 1.500 7 1.500Z" />
-          <path fill={shade(loud)} d="M7.500 4h17c2.700 0 4.300 1.300 4.300 3.200 0 1.700-1.100 2.700-2.800 3.200v14.400c0 .900-.500 1.300-1.300 1.300H7.300c-.800 0-1.300-.400-1.300-1.300V10.400C4.300 9.900 3.200 8.900 3.200 7.200 3.200 5.300 4.800 4 7.500 4Z" />
-          <g fill="#120c0a" opacity={Math.max(0, (loud - .7) / .3) * .75}><ellipse cx="11" cy="9" rx="4" ry="2.300" /><ellipse cx="20.500" cy="15" rx="4.200" ry="3" /><ellipse cx="11.500" cy="21" rx="3.200" ry="2.400" /></g>
+        {#if s.barColor === 'bread'}<svg class="slice" class:burnt={done === 'burnt'} viewBox="0 0 100 100" aria-hidden="true">
+          <defs><radialGradient id="crumb"><stop stop-color={css(toast(loud - .12))} /><stop offset=".6" stop-color={css(toast(loud))} /><stop offset="1" stop-color={css(toast(loud + .1))} /></radialGradient></defs>
+          <path fill={crust} d={SLICE} />
+          <path fill="url(#crumb)" d={SLICE} transform="translate(10 10.2) scale(.8)" />
+          <g transform="translate(3 7) scale(2.9)"><g fill="#120c0a" opacity={Math.max(0, (loud - .7) / .3) * .75}><ellipse cx="11" cy="9" rx="4" ry="2.300" /><ellipse cx="20.500" cy="15" rx="4.200" ry="3" /><ellipse cx="11.500" cy="21" rx="3.200" ry="2.400" /></g>
           {#if done === 'burnt'}<g class="embers" fill="#ff6a1a"><circle cx="8.500" cy="14" r=".9" /><circle cx="16" cy="10.500" r=".7" /><circle cx="22.500" cy="21.500" r="1" /><circle cx="15" cy="24" r=".7" /></g>
-            <g class="smoke"><path d="M9-1c-3-3 3-5 0-9" /><path d="M16-2c3-3-3-5 0-10" /><path d="M23-1c-3-3 3-5 0-9" /></g>{/if}
+            <g class="smoke"><path d="M9-1c-3-3 3-5 0-9" /><path d="M16-2c3-3-3-5 0-10" /><path d="M23-1c-3-3 3-5 0-9" /></g>{/if}</g>
         </svg>{/if}
       </span>
-      <button class="icon wide" aria-pressed={s.showPanel} aria-label="Now playing panel" title="Now playing panel" onclick={() => app.set({ showPanel: !s.showPanel })}><Icon name="panel" /></button>
-      <button class="icon" aria-pressed={app.mini} aria-label="Mini player" title="Mini player" onclick={() => player.command('mini')}><Icon name="mini" /></button>
+      {#if !app.mini}<button class="icon wide" aria-pressed={s.showPanel} aria-label="Now playing panel" title="Now playing panel" onclick={() => app.set({ showPanel: !s.showPanel })}><Icon name="panel" /></button>
+      <button class="icon" aria-label="Mini player" title="Mini player" onclick={() => player.command('mini')}><Icon name="mini" /></button>{/if}
     </div>
   </div>
 </footer>
 <style>
   footer { grid-area: bar; background: var(--panel); position: relative; --cold: color-mix(in srgb, var(--text) 18%, var(--panel)); --h1: #a81c0a; --h2: #ec3f12; --h3: #ff8a1f; --h4: #ffdf94; --halo: #ff5a1a; }
   footer.own { --h1: color-mix(in srgb, var(--accent) 45%, #5a1408); --h2: color-mix(in srgb, var(--accent) 80%, #5a1408); --h3: var(--accent); --h4: color-mix(in srgb, var(--accent) 45%, #fff6d8); --halo: var(--accent); }
-  :global(.app.mini) footer { -webkit-app-region: drag; display: grid; align-content: space-evenly; } :global(.app.mini) footer :is(button, input, .coil) { -webkit-app-region: no-drag; }
+  /* Small windows: a slim bar, a card under the cover, or the top of the small app. */
+  :global(.app.small) footer { background: none; } :global(.app.small) .bar { gap: 6px 12px; padding: 4px 12px 10px; } :global(.app.small) .coil { margin-top: 0; }
+  :global(.app.mini) footer { display: grid; align-content: space-evenly; } :global(.app.mini) .bar { padding: 0 14px 6px; }
+  :global(.app.small:not(.mini)) .bar { grid-template-columns: minmax(0, 1fr) auto auto; } :global(.app.small:not(.mini)) .side { display: contents; }
+  :global(.app.compact) .bar { grid-template-areas: 'song song time' 'keys mute vol'; } :global(.app.card) .bar { grid-template-areas: 'song song song' 'keys keys keys' 'time mute vol'; }
+  :global(.app.small:not(.mini)) .song { grid-area: song; } :global(.app.small:not(.mini)) .keys { grid-area: keys; justify-content: start; } :global(.app.small:not(.mini)) .time { grid-area: time; display: block; margin: 0; } :global(.app.small:not(.mini)) .vol { grid-area: vol; margin: 0; }
+  :global(.app.small) .dial { width: 86px; } :global(.app.card) .thumb { display: none; } :global(.app.card) :is(.song, .names) { justify-content: center; text-align: center; } :global(.app.card.small:not(.mini)) .keys { justify-content: center; } :global(.app.compact) .time { justify-self: end; } :global(.app.card) .names { width: 100%; }
   .coil { position: relative; height: 16px; margin-top: -6px; container-type: inline-size; }
   .wire, .heat { position: absolute; left: 0; top: 5px; height: 6px; transition: height .15s, top .15s, filter .9s, box-shadow .9s; }
   .wire { right: 0; background: var(--cold); }
@@ -87,6 +97,8 @@
   .keys { display: flex; align-items: center; gap: 6px; }
   .lever { width: 52px; height: 44px; padding: 0; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); transition: transform .12s var(--ease); }
   .lever:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text)); } .lever:active { transform: translateY(3px); }
+  .shuf { position: relative; } .shuf i { position: absolute; right: 2px; top: 3px; line-height: 0; }
+  .heart { margin-left: -4px; } .heart.on { color: var(--link); }
   .rep { position: relative; } .rep i { position: absolute; right: 3px; top: 3px; font: 700 10px/13px var(--font); width: 13px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
   .side { display: flex; align-items: center; justify-content: end; gap: 4px; }
   .time { font-size: .92em; color: var(--dim-text); font-variant-numeric: tabular-nums; margin-right: 8px; white-space: nowrap; }
@@ -106,9 +118,9 @@
   .vol { position: relative; display: grid; align-items: center; }
   .bread .vol { margin: 0 8px 0 2px; }
   .bread .dial { height: 32px; }
-  .bread .dial::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, transparent var(--v), var(--cold) 0), linear-gradient(90deg, #fff1d2, #f8d99a 30%, #da9442 55%, #9c541c 75%, #542a11 90%, #1c1411); }
-  .bread .dial::-webkit-slider-thumb { width: 30px; height: 28px; margin-top: -10px; background: none; border: 0; box-shadow: none; }
-  .slice { position: absolute; left: calc(var(--n) * (100% - 30px)); width: 30px; height: 28px; overflow: visible; pointer-events: none; filter: drop-shadow(0 1px 2px #0007); transition: transform .15s; } .slice path { transition: fill .15s; }
+  .bread .dial::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, transparent var(--v), var(--cold) 0), linear-gradient(90deg, #fbefd5, #efcb8e 30%, #cb8439 60%, #9c541c 75%, #542a11 90%, #1c1411); }
+  .bread .dial::-webkit-slider-thumb { width: 30px; height: 30px; margin-top: -11px; background: none; border: 0; box-shadow: none; }
+  .slice { position: absolute; left: calc(var(--n) * (100% - 30px)); width: 30px; height: 30px; overflow: visible; pointer-events: none; filter: drop-shadow(0 1px 2px #0007); transition: transform .15s; }
   .vol:hover .slice { transform: translateY(-2px) rotate(-4deg); }
   .bread .dial:focus-visible { outline: none; } .dial:focus-visible + .slice { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 6px; }
   .smoke { fill: none; stroke: color-mix(in srgb, var(--text) 55%, transparent); stroke-width: 1.8; stroke-linecap: round; }
@@ -116,5 +128,5 @@
   :global([data-motion='full'][data-low='false']) .embers { animation: glow 1.1s ease-in-out infinite alternate; }
   @keyframes smoke { from { opacity: 0; transform: translateY(4px); } 35% { opacity: 1; } to { opacity: 0; transform: translateY(-5px); } }
   @media (max-width: 900px) { .time { display: none; } }
-  :global(.app.mini) .wide, :global(.app.mini) .opt, :global(.app.mini) .vol, :global(.app.mini) .time { display: none; }
+  :global(.app.mini) :is(.opt, .time) { display: none; }
 </style>

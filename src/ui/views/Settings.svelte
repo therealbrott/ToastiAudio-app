@@ -1,21 +1,21 @@
 <script>
   import { app } from '../lib/app.svelte.js';
   import { player } from '../lib/player.svelte.js';
-  import { APP_KEYS, DEFAULTS, EQ_BANDS, EQ_PRESETS, GLOBAL_KEYS, SECTIONS, THEMES, goodCombo } from '../../shared/settings.js';
+  import { APP_KEYS, DEFAULTS, EQ_BANDS, EQ_PRESETS, GLOBAL_KEYS, MAIN, SECTIONS, THEMES, goodCombo } from '../../shared/settings.js';
   import { call, comboOf, showCombo } from '../lib/util.js';
   import FindMusic from '../parts/FindMusic.svelte';
-  let section = $state(app.view.section || 'look'), q = $state(''), fonts = $state([]), outputs = $state([]), remote = $state.raw(null), left = $state('');
+  let section = $state(app.view.section || 'main'), q = $state(''), fonts = $state([]), outputs = $state([]), remote = $state.raw(null), left = $state('');
   const s = $derived(app.settings);
   const shown = $derived.by(() => {
     const w = q.trim().toLowerCase();
-    if (!w) return SECTIONS.filter((x) => x.id === section);
+    if (!w) return section === 'main' ? [MAIN] : SECTIONS.filter((x) => x.id === section);
     return SECTIONS.map((x) => ({ ...x, items: x.items.filter((i) => `${x.label} ${i.label} ${i.help || ''}`.toLowerCase().includes(w)) })).filter((x) => x.items.length);
   });
   const set = (k, v) => app.set({ [k]: v });
   const show = (it) => (it.key === 'balance' ? (s.balance === 0 ? 'Centre' : `${Math.round(Math.abs(s.balance) * 100)}% ${s.balance < 0 ? 'left' : 'right'}`) : `${it.step < 1 ? +s[it.key].toFixed(2) : s[it.key]}${it.unit}`);
-  let recording = $state(null), used = $state(null);
+  let recording = $state(null), used = $state(null), more = $state(!!app.view.section);
   $effect(() => { if (section === 'system' || q) call('storage').then((n) => { used = n; }); });
-  $effect(() => { const want = app.view.section; if (want) { section = want; q = ''; } });
+  $effect(() => { const want = app.view.section; if (want) { section = want; more = want !== 'main'; q = ''; } });
   // Global shortcuts rest while new keys are being pressed, so the old ones can be typed.
   function record(key) { if (key === recording) return; recording = key; call('pauseKeys', !!key); }
   function pressed(e, key) {
@@ -50,6 +50,7 @@
     await app.set(b.settings, true);
     const have = new Set(app.playlists.map((p) => p.id)), add = b.playlists.filter((p) => !have.has(p.id));
     if (add.length) app.savePlaylists([...app.playlists, ...add]);
+    if (b.likes.length) await app.like(b.likes.toReversed(), true);
     app.toast('Backup loaded'); call('scan');
   }
   const custom = $derived(!Object.values(THEMES).some((t) => Object.entries(t).every(([k, v]) => s[k] === v)));
@@ -61,11 +62,13 @@
 </script>
 <div class="wrap">
   <div class="menu"><input type="search" placeholder="Search settings" aria-label="Search settings" bind:value={q} />
-    {#each SECTIONS as x (x.id)}<button class:on={!q && section === x.id} onclick={() => { q = ''; section = x.id; }}>{x.label}</button>{/each}
+    <button class:on={!q && section === 'main'} onclick={() => { q = ''; section = 'main'; }}>{MAIN.label}</button>
+    <button class="adv" aria-expanded={more} onclick={() => { more = !more; if (!more && section !== 'main') section = 'main'; }}>Advanced</button>
+    {#if more}{#each SECTIONS as x (x.id)}<button class="sub-item" class:on={!q && section === x.id} onclick={() => { q = ''; section = x.id; }}>{x.label}</button>{/each}{/if}
     <p class="sub">Version {app.info.version}</p></div>
   <div class="page">
     {#each shown as x (x.id)}<h1>{x.label}</h1>
-      {#if x.id === 'motion' && app.low}<p class="banner">Low-power mode is on, so the visualiser and heavier animations are paused. Change it under App.</p>{/if}
+      {#if ['motion', 'main'].includes(x.id) && app.low}<p class="banner">Low-power mode is on, so the visualiser and heavier animations are paused. Change it under Advanced, App.</p>{/if}
       {#each x.items.filter((i) => !['soloist', 'web'].includes(i.type) || s.spotifyPlayer === { soloist: 'solo', web: 'web' }[i.type]) as it (it.key)}
         <div class="set" class:tall={['themes', 'eq', 'folders', 'spotify', 'soloist', 'web', 'import', 'extensions', 'remote'].includes(it.type)}>
           <div class="txt"><label for="s-{it.key}">{it.label}</label>{#if it.help}<p class="sub">{it.help}</p>{/if}</div>
@@ -92,11 +95,13 @@
               </ol>
               <p class="sub" role="status">{{ off: 'Not running. It starts when you play a Spotify song.', starting: 'Starting…', signin: 'Not signed in yet. Open the Spotify window to sign in.', window: 'The Spotify window is open. Close it when you are done.', ready: 'Ready, and signed in.', error: app.web.message }[step]}</p>
               <button id="s-web" class:main={step === 'signin'} disabled={['starting', 'window'].includes(step)} onclick={() => app.try(() => call('webOpen'))}>Open the Spotify window</button>{#if step === 'error'}<button onclick={() => app.try(() => call('webStart'))}>Try again</button>{/if}
+            {:else if it.type === 'likes'}{@const l = app.likeState}
+              <span class="sub" role="status">{!app.spotify ? 'Connect Spotify first.' : { off: 'Off.', permission: 'Spotify needs your OK once.', working: 'Matching your likes…', ok: 'Up to date.', error: l.message }[l.step]}</span>{#if app.spotify && l.step === 'permission'}<button id="s-likes" class="main" disabled={app.spWaiting} onclick={() => app.connectSpotify()}>Allow on Spotify</button>{:else if app.spotify && ['ok', 'error'].includes(l.step)}<button id="s-likes" onclick={() => call('syncLikes')}>Check now</button>{/if}
             {:else if it.type === 'extensions'}
               {#each Object.entries(EXT) as [id, name] (id)}<label class="ext"><input class="lever" type="checkbox" role="switch" checked={s.extensions.includes(id)} disabled={!!fetching} onchange={(e) => extend(id, e.target.checked)} />{name}{#if fetching === id}<span class="sub" role="status">Getting it ready…</span>{/if}</label>{/each}
               {#each s.ownExtensions as dir (dir)}<div class="ext"><span title={dir}>{dir.split('\\').at(-1)}</span><button onclick={() => app.try(async () => own(await call('dropExtension', dir), dir))}>Remove</button></div>{/each}
               <button id="s-extensions" onclick={() => app.try(async () => own(await call('addExtension')))}>Add your own</button>
-            {:else if it.type === 'update'}<span class="sub" role="status">{app.info.version}{updateText()}</span>{#if app.update.step === 'ready'}<button class="main" onclick={() => call('installUpdate')}>Restart and update</button>{:else if app.update.step === 'available'}<button class="main" onclick={() => call('getUpdate')}>Download {app.update.version}</button>{:else}<button id="s-update" disabled={['checking', 'downloading'].includes(app.update.step)} onclick={() => app.try(() => call('checkUpdate'))}>Check for updates</button>{/if}
+            {:else if it.type === 'update'}<span class="sub" role="status">{app.info.version}{updateText()}</span>{#if app.update.step === 'ready'}<button class="main" onclick={() => app.installNow()}>Restart and update</button>{:else if app.update.step === 'available'}<button class="main" onclick={() => call('getUpdate')}>Download {app.update.version}</button>{:else}<button id="s-update" disabled={['checking', 'downloading'].includes(app.update.step)} onclick={() => app.try(() => call('checkUpdate'))}>Check for updates</button>{/if}
             {:else if it.type === 'import'}
               <button class:main={app.spotify} disabled={!app.spotify || !!app.copying} title={app.spotify ? '' : 'Connect Spotify first'} onclick={() => app.copyIn(() => call('spImport'))}>Copy from my account</button><button id="s-import" disabled={!!app.copying} onclick={() => app.copyIn(async () => (await call('fileImport')) || { lists: [], refused: [] })}>Open Spotify data file</button>
               {#if app.copying}<span class="sub" role="status">{app.copying.of ? `Copying playlist ${app.copying.n + 1} of ${app.copying.of}` : 'Starting…'}</span>{/if}
@@ -139,7 +144,7 @@
 </div>
 <style>
   .wrap { flex: 1; min-height: 0; display: grid; grid-template-columns: 178px minmax(0, 1fr); }
-  .menu { padding: 18px 0 12px 16px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; } .menu input { margin-bottom: 10px; } .menu button { background: none; text-align: start; } .menu button:hover { background: var(--soft); } .menu button.on { background: var(--panel); color: var(--link); font-weight: 600; } .menu p { margin: auto 0 0 14px; font-size: .88em; padding-top: 12px; }
+  .menu { padding: 18px 0 12px 16px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; } .menu input { margin-bottom: 10px; } .menu button { background: none; text-align: start; } .menu button:hover { background: var(--soft); } .menu button.on { background: var(--panel); color: var(--link); font-weight: 600; } .adv::after { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 0 3px 9px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); } .adv[aria-expanded='true']::after { transform: rotate(225deg); margin-bottom: 0; } .sub-item { padding-left: 24px; } .menu p { margin: auto 0 0 14px; font-size: .88em; padding-top: 12px; }
   .page { max-width: 860px; } h1 { margin: 0 0 8px; } .set + h1 { margin-top: 34px; }
   .set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, auto); gap: 6px 24px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line); } .set.tall { grid-template-columns: minmax(0, 1fr); }
   .txt p { font-size: .92em; max-width: 58ch; } .txt label { font-weight: 550; }
@@ -157,5 +162,6 @@
   details { width: 100%; max-width: 64ch; } summary { cursor: pointer; } .a { background: none; padding: 0; min-height: 0; color: var(--link); text-decoration: underline; } .row { display: flex; gap: 8px; width: 100%; } .row input { flex: 0 1 360px; min-width: 0; } .row button { white-space: nowrap; flex: none; }
   .qr { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; } .qr > div { flex: 1; min-width: 200px; display: grid; gap: 10px; justify-items: start; } .qr img { border-radius: 8px; display: block; } figure { margin: 0; text-align: center; }
   .banner { background: var(--panel); border-radius: var(--r); padding: 10px 14px; margin-bottom: 8px; }
+  @media (max-width: 660px) { .wrap { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); } .menu { flex-direction: row; padding: 8px 10px; overflow-x: auto; } .menu input { margin: 0; flex: 0 0 130px; } .menu button { flex: none; } .menu p { display: none; } }
   @media (max-width: 1000px) { .set { grid-template-columns: minmax(0, 1fr); } .ctl { justify-content: start; } }
 </style>

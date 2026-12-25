@@ -1,11 +1,12 @@
 import http from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
 import { net, safeStorage, shell } from 'electron';
+import { choose } from './importer.js';
 
 // Spotify Connect: ToastiAudio tells the Spotify app what to play. Audio stays inside Spotify.
 const PORT = 43879;
 export const REDIRECT = `http://127.0.0.1:${PORT}/callback`;
-const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read user-read-private';
+const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read user-library-modify user-read-private';
 let store, clientId, signedOut, session = null, refreshing = null, blockedUntil = 0, blockedWhy = '';
 
 export function initSpotify(file, getClientId, onSignedOut) {
@@ -25,7 +26,7 @@ async function token(body) {
     if (j.error === 'invalid_grant' && body.refresh_token) { keep(null); signedOut(); throw new Error('Your Spotify sign-in has run out. Connect again in Settings.'); }
     throw new Error(j.error_description || 'Spotify sign-in failed');
   }
-  keep({ access: j.access_token, refresh: j.refresh_token || session?.refresh, exp: Date.now() + (j.expires_in - 60) * 1000 });
+  keep({ access: j.access_token, refresh: j.refresh_token || session?.refresh, exp: Date.now() + (j.expires_in - 60) * 1000, scope: j.scope || session?.scope || '' });
 }
 
 let pending = null;
@@ -127,6 +128,14 @@ export async function album(id) {
   const a = await api('GET', `/albums/${id}`);
   return { name: a.name, tracks: a.tracks.items.map((t) => track({ ...t, album: a })).filter(Boolean) };
 }
+// Liking songs needs a permission that sign-ins from before 0.2.4 did not ask for.
+export const canLike = () => !!session?.scope?.includes('user-library-modify');
+export const like = (ids, on) => api(on ? 'PUT' : 'DELETE', '/me/library?uris=' + encodeURIComponent(ids.map((x) => 'spotify:track:' + x).join(',')));
+export async function liked(offset) {
+  const r = await api('GET', `/me/tracks?limit=50&offset=${offset}`);
+  return { total: r.total, more: !!r.next, tracks: r.items.map((x) => { const t = track(x.item || x.track); return t && { ...t, at: Date.parse(x.added_at) || 0 }; }).filter(Boolean) };
+}
+export const find = async (t) => choose(t, (await api('GET', '/search?' + new URLSearchParams({ q: `${t.title} ${t.artist}`.slice(0, 200), type: 'track', limit: '10' }))).tracks.items.map(track).filter(Boolean));
 export const single = async (id) => track(await api('GET', `/tracks/${id}`));
 
 let known = null;

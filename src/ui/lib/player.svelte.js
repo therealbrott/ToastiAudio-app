@@ -1,7 +1,8 @@
 import { untrack } from 'svelte';
 import { app, tint } from './app.svelte.js';
 import { Engine } from './engine.js';
-import { art, call, fits, shuffle } from './util.js';
+import { art, call, fits } from './util.js';
+import { firstArtist, random, songKey, spread } from '../../shared/mix.js';
 
 const engine = new Engine();
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,6 +29,7 @@ class Player {
   engine = engine;
   frame = null;
   spBad = 0;
+  #nope = new Set(); #mixing = 0;
   #run = 0; #poll = null; #mark = { time: 0, at: 0 }; #failed = 0; #yt = { tries: [] }; #sleep;
 
   get track() { return this.queue[this.index] || null; }
@@ -61,8 +63,9 @@ class Player {
       this.queue = b.queue.tracks; this.index = Math.min(b.queue.index, b.queue.tracks.length - 1); this.duration = this.track?.duration || 0; this.#setMark(b.queue.time || 0);
       if (!app.settings.rememberSong) { this.index = 0; this.duration = this.track.duration || 0; this.#setMark(0); }
       this.cold = true;
-      if (app.settings.autoplay) this.toggle();
+      if (app.settings.autoplay || b.resume) setTimeout(() => { if (this.cold) this.toggle(true); }); // the sound engine gets its settings first
     }
+    app.onLike = (l) => { if (l.length === 1) this.#closer(l[0]); }; app.onLeave = () => this.save();
     const ms = navigator.mediaSession;
     for (const [k, f] of [['play', () => this.toggle(true)], ['pause', () => this.toggle(false)], ['nexttrack', () => this.next()], ['previoustrack', () => this.prev()], ['seekto', (d) => this.seek(d.seekTime)], ['seekforward', () => this.skip(1)], ['seekbackward', () => this.skip(-1)], ['stop', () => this.toggle(false)]]) try { ms.setActionHandler(k, f); } catch {}
     $effect.root(() => {
@@ -116,11 +119,11 @@ class Player {
 
   play(tracks, i = 0) {
     if (!tracks.length) return;
-    this.original = null;
+    this.original = null; this.#nope.clear();
     if (app.settings.shuffle) {
       this.original = tracks;
       const rest = tracks.slice(); const [first] = rest.splice(i, 1);
-      this.queue = [first, ...shuffle(rest)]; this.index = 0;
+      this.queue = [first, ...this.#mix(rest, first)]; this.index = 0;
     } else { this.queue = tracks.slice(); this.index = i; }
     this.#failed = 0;
     this.#open();
@@ -140,18 +143,69 @@ class Player {
     this.index = from === this.index ? to : q.indexOf(cur);
   }
   clear() { this.#run++; this.#halt(); this.queue = []; this.index = -1; this.playing = false; this.duration = 0; this.#setMark(0); }
-  setShuffle(on) {
-    app.set({ shuffle: on });
+  #mix(tracks, after) {
+    if (app.settings.shuffleStyle === 'random') return random(tracks);
+    const since = Date.now() - 12 * 3600e3, recent = new Set(); for (const t of app.history) { if (t.at < since || recent.size >= 60) break; recent.add(songKey(t)); }
+    return spread(tracks, { after, recent });
+  }
+  // Off, shuffle, smart shuffle, and round again.
+  nextShuffle() { const s = app.settings; this.setShuffle(!s.shuffle || !s.smart, s.shuffle && !s.smart); }
+  setShuffle(on, smart = false) {
+    const was = app.settings.shuffle;
+    app.set({ shuffle: on, smart: on && smart });
     if (this.index < 0) return;
     const cur = this.track;
-    if (on) { this.original = this.queue; this.queue = [...this.queue.slice(0, this.index + 1), ...shuffle(this.queue.slice(this.index + 1))]; }
-    else if (this.original) { const i = this.original.indexOf(cur); if (i >= 0) { this.queue = this.original; this.index = i; } this.original = null; }
+    if (!smart) { const q = this.queue.filter((t, i) => i <= this.index || !t.pick); if (q.length !== this.queue.length) this.queue = q; }
+    if (on && !was) { this.original = this.queue; this.queue = [...this.queue.slice(0, this.index + 1), ...this.#mix(this.queue.slice(this.index + 1), cur)]; }
+    else if (!on && this.original) {
+      const q = this.original.slice(), key = songKey(cur); let i = q.indexOf(cur); if (i < 0) i = q.findIndex((t) => songKey(t) === key);
+      if (i >= 0) q[i] = cur; else { const before = this.queue.slice(0, this.index).findLast((t) => q.includes(t)); i = q.indexOf(before) + 1; q.splice(i, 0, cur); } // the song playing was a suggestion
+      this.queue = q; this.index = i; this.original = null;
+    }
+    if (smart) this.#suggest();
+  }
+  get #smart() { const s = app.settings; return s.shuffle && s.smart && this.index >= 0; }
+  #alike(t) { return !t || t.live || t.src === 'url' ? [] : call('similar', $state.snapshot(t)).catch(() => []); }
+  // Songs from that list that are not already around.
+  #fresh(l, n) {
+    if (app.settings.smartAdds !== 'new' || !l.length) return [];
+    const had = new Set([...this.queue, ...app.history.slice(0, 60)].map(songKey)), out = [];
+    for (const t of random(l.slice(0, 15))) { const k = songKey(t); if (out.length >= n || had.has(k) || this.#nope.has(firstArtist(t))) continue; had.add(k); out.push({ ...t, pick: true }); }
+    return out;
+  }
+  // Smart shuffle: one new song after every three of yours, looked up a few songs ahead with one small request each.
+  async #suggest() {
+    if (!this.#smart || app.settings.smartAdds !== 'new') return;
+    const run = ++this.#mixing;
+    for (let n = 0; n < 2; n++) {
+      const q = this.queue; let at = this.index;
+      for (let i = q.length - 1; i > at; i--) if (q[i].pick) { at = i; break; }
+      if (at - this.index > 5) return;
+      const own = q.slice(at + 1, at + 4); if (!own.length && at !== this.index) return;
+      const spot = own.at(-1) || q[at], l = await this.#alike(own.length ? own[Math.floor(Math.random() * own.length)] : q[at]);
+      if (run !== this.#mixing || !this.#smart) return;
+      const i = this.queue.indexOf(spot), [t] = i >= this.index ? this.#fresh(l, 1) : [];
+      if (!t) return;
+      this.queue = [...this.queue.slice(0, i + 1), t, ...this.queue.slice(i + 1)];
+    }
+  }
+  // A liked song brings similar ones forward, from the queue and new.
+  async #closer(seed) {
+    if (!this.#smart) return;
+    const l = await this.#alike(seed); if (!this.#smart) return;
+    const keys = new Set(l.map(songKey)), who = new Set([firstArtist(seed), ...l.map(firstArtist)]), rest = this.queue.slice(this.index + 1), me = songKey(seed);
+    const near = rest.filter((t) => !t.pick && songKey(t) !== me && (keys.has(songKey(t)) || who.has(firstArtist(t)))).slice(0, 2), fresh = this.#fresh(l, 2), up = [];
+    for (let i = 0; i < 2; i++) up.push(...[near[i], fresh[i]].filter(Boolean));
+    if (up.length) this.queue = [...this.queue.slice(0, this.index + 1), ...up, ...rest.filter((t) => !near.includes(t))];
   }
   #after() { // where playback goes on its own
     if (this.index + 1 < this.queue.length) return this.index + 1;
     return app.settings.repeat === 'all' && this.queue.length ? 0 : -1;
   }
   next(auto = false, overlap = 0) {
+    if (!auto && this.track?.pick && this.now() < 30 && !app.liked(this.track)) { // not that artist, then
+      const who = firstArtist(this.track); this.#nope.add(who); this.queue = this.queue.filter((t, i) => i <= this.index || !t.pick || firstArtist(t) !== who);
+    }
     if (auto && this.sleepAt === -1) { this.sleepAt = 0; this.#halt(); this.playing = false; this.#setMark(0); this.cold = true; return; }
     if (auto && app.settings.repeat === 'one') return this.#open();
     const i = this.#after();
@@ -184,6 +238,7 @@ class Player {
       if (run !== this.#run) return;
       if (swapped) { const q = this.queue.slice(); q[this.index] = t = swapped; this.queue = q; }
     }
+    this.#suggest();
     const kind = this.kind;
     this.cold = false; this.fresh = at < 1; this.#halt(kind);
     // YouTube's player holds a lot of memory, so it goes once other music has been on for a while.
@@ -251,7 +306,9 @@ class Player {
     if (app.settings.remoteOn) this.share();
   }
   skip(dir) { this.seek(this.now() + dir * app.settings.skipSeconds); }
-  volume(v) { app.set({ volume: Math.min(1, Math.max(0, v)), muted: false }); }
+  volume(v) { v = Math.min(1, Math.max(0, v)); app.set({ volume: v, muted: false, ...(v >= 0.1 ? { lastVolume: v } : {}) }); }
+  // Silent also means turned down to nothing, so this always brings sound back.
+  mute() { const s = app.settings; s.muted || !s.volume ? app.set({ muted: false, volume: s.volume || s.lastVolume }) : app.set({ muted: true }); }
   cycleRepeat() { app.set({ repeat: { off: 'all', all: 'one', one: 'off' }[app.settings.repeat] }); }
   sleep(min) {
     clearTimeout(this.#sleep);
@@ -261,8 +318,8 @@ class Player {
   command(c, v) {
     const num = Number.isFinite(v);
     ({ toggle: () => this.toggle(), next: () => this.next(), prev: () => this.prev(), seek: () => num && this.seek(v), volume: () => num && this.volume(v), louder: () => this.volume(app.settings.volume + 0.05), quieter: () => this.volume(app.settings.volume - 0.05),
-      mute: () => app.set({ muted: !app.settings.muted }), forward: () => this.skip(1), back: () => this.skip(-1), lyrics: () => app.go(app.view.name === 'lyrics' ? 'songs' : 'lyrics'), mini: () => { app.mini = !app.mini; call('mini', app.mini); },
-      shuffle: () => this.setShuffle(!app.settings.shuffle), repeat: () => this.cycleRepeat(), jump: () => Number.isInteger(v) && this.jump(v), play: () => { this.playNext([v]); if (this.track !== v) this.next(); }, queue: () => this.add([v]) })[c]?.();
+      mute: () => this.mute(), forward: () => this.skip(1), back: () => this.skip(-1), lyrics: () => app.go(app.view.name === 'lyrics' ? 'songs' : 'lyrics'), mini: () => app.setMini(app.mini ? '' : app.settings.miniStyle),
+      shuffle: () => this.nextShuffle(), like: () => this.track && app.like([this.track]), repeat: () => this.cycleRepeat(), jump: () => Number.isInteger(v) && this.jump(v), play: () => { this.playNext([v]); if (this.track !== v) this.next(); }, queue: () => this.add([v]) })[c]?.();
   }
 
   // Browser extensions only reach pages opened after them.

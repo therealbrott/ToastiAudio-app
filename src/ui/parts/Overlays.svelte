@@ -29,6 +29,7 @@
     <div class="acts"><button class="main" onclick={() => app.set({ breadAsked: true })}>Keep the bread</button><button onclick={() => app.set({ barColor: 'theme', breadAsked: true })}>Turn it off</button></div>
   </div>
 {/if}
+{#if app.slice}{#await import('./Bread.svelte') then m}<m.default />{/await}{/if}
 <div class="toasts" role="status">{#each app.toasts as t (t.id)}<div class="note"><span>{t.text}</span>{#if t.action}<button onclick={() => { t.action.run(); app.drop(t.id); }}>{t.action.label}</button>{/if}</div>{/each}</div>
 <style>
   .menu { position: fixed; z-index: 60; min-width: 210px; max-width: 320px; max-height: 70vh; overflow-y: auto; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: calc(var(--r) + 3px); box-shadow: 0 8px 28px #0007; animation: in .13s var(--ease); }
@@ -42,4 +43,5 @@
   .note { display: flex; align-items: center; gap: 12px; max-width: min(560px, 90vw); padding: 10px 16px; background: var(--text); color: var(--bg); border-radius: 14px 14px 5px 5px; pointer-events: auto; animation: up .4s cubic-bezier(.2, 1.4, .4, 1); overflow-wrap: anywhere; }
   .note button { background: color-mix(in srgb, var(--bg) 18%, transparent); min-height: 28px; }
   @keyframes in { from { opacity: 0; transform: scale(.97); } } @keyframes up { from { transform: translateY(70px); } }
+  @media (max-height: 200px) { .toasts { bottom: 6px; } }
 </style>

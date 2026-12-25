@@ -17,14 +17,14 @@ export const EQ_PRESETS = {
 const ACTIONS = {
   toggle: ['Play or pause', 'Ctrl+Alt+Space', 'Space'], next: ['Next song', 'Ctrl+Alt+Right', 'Ctrl+Right'], prev: ['Previous song', 'Ctrl+Alt+Left', 'Ctrl+Left'],
   louder: ['Volume up', 'Ctrl+Alt+Up', 'Ctrl+Up'], quieter: ['Volume down', 'Ctrl+Alt+Down', 'Ctrl+Down'], mute: ['Mute', '', 'M'],
-  forward: ['Skip forward', '', 'Shift+Right'], back: ['Skip back', '', 'Shift+Left'], shuffle: ['Shuffle', '', 'S'], repeat: ['Repeat', '', 'R'],
+  forward: ['Skip forward', '', 'Shift+Right'], back: ['Skip back', '', 'Shift+Left'], shuffle: ['Shuffle', '', 'S'], like: ['Like this song', '', 'Shift+L'], repeat: ['Repeat', '', 'R'],
   lyrics: ['Lyrics', '', 'L'], mini: ['Mini player', '', ''], show: ['Show or hide ToastiAudio', '', null],
   search: ['Search', null, 'Ctrl+F'], settings: ['Settings', null, 'Ctrl+Comma'], full: ['Full screen', null, 'F11'],
 };
 const keysFor = (start, n) => Object.fromEntries(Object.entries(ACTIONS).filter(([, a]) => a[n] !== null).map(([id]) => [start + id[0].toUpperCase() + id.slice(1), id]));
 export const GLOBAL_KEYS = keysFor('key', 1), APP_KEYS = keysFor('in', 2);
 const combos = (map, n) => Object.entries(map).map(([k, id]) => combo(k, ACTIONS[id][0], ACTIONS[id][n], n === 2));
-const MOUSE = { none: 'Does nothing', ...Object.fromEntries(['toggle', 'next', 'prev', 'mute', 'forward', 'back', 'shuffle', 'repeat', 'lyrics', 'mini'].map((id) => [id, ACTIONS[id][0]])) };
+const MOUSE = { none: 'Does nothing', ...Object.fromEntries(['toggle', 'next', 'prev', 'mute', 'forward', 'back', 'shuffle', 'repeat', 'like', 'lyrics', 'mini'].map((id) => [id, ACTIONS[id][0]])) };
 
 export const THEMES = {
   Toaster: { bg: '#1a1817', panel: '#232120', text: '#f3eee8', accent: '#ff8a3c' },
@@ -61,13 +61,13 @@ export const SECTIONS = [
     custom('themeFile', 'themeFile', 'Share your theme', null, 'Save your look to a file, or load one from a friend.'),
   ] },
   { id: 'motion', label: 'Animation', items: [
-    pick('motion', 'Animations', 'full', { off: 'Off', subtle: 'Subtle', full: 'Full' }),
+    pick('motion', 'Animations', 'subtle', { off: 'Off', subtle: 'Subtle', full: 'Full' }),
     yes('popArt', 'Pop album art up like toast on each new song', true),
     pick('coverShape', 'Album art shape', 'square', { square: 'Square', slice: 'Slice of toast', round: 'Round', vinyl: 'Spinning record' }),
-    pick('visualizer', 'Visualiser', 'bars', { off: 'Off', bars: 'Equaliser bars', wave: 'Wave', ring: 'Glow line' }),
+    pick('visualizer', 'Visualiser', 'off', { off: 'Off', bars: 'Equaliser bars', wave: 'Wave', ring: 'Glow line' }),
     pick('vizFor', 'Show the visualiser for', 'all', { all: 'Every song', noart: 'Songs without album art', art: 'Songs with album art' }),
     pick('vizPlace', 'Where the visualiser goes', 'blank', { below: 'Under the album art', blank: 'In place of missing art', over: 'Over the album art' }, 'YouTube videos always keep it underneath.'),
-    range('vizFps', 'Visualiser frame rate', 60, 15, 144, 5, ' fps', 'Lower uses less power.'),
+    range('vizFps', 'Visualiser frame rate', 30, 15, 144, 5, ' fps', 'Lower uses less power.'),
     range('vizSmooth', 'Visualiser smoothing', 78, 0, 95, 1, '%'),
     range('vizBands', 'Visualiser bars', 48, 12, 128, 4),
   ] },
@@ -86,6 +86,8 @@ export const SECTIONS = [
     yes('history', 'Keep a history of what I play', true, 'Stays on this PC. A song counts after 15 seconds. Off also hides the History page.'),
     custom('clearHistory', 'clearHistory', 'Play history', null),
     yes('autoplay', 'Start playing when the app opens', false),
+    pick('shuffleStyle', 'Shuffle', 'spread', { spread: 'Spread out artists', random: 'Completely random' }, 'Spreading out also saves songs you just heard for later.'),
+    pick('smartAdds', 'Smart shuffle', 'new', { new: 'Adds new songs to the queue', mine: 'Only moves my own songs' }, 'Press shuffle twice to turn it on. When you like a song, similar ones come up sooner. New songs play from YouTube Music, which uses more memory than your own files.'),
     yes('similar', 'Keep playing similar songs when the queue ends', false, 'Picks them from YouTube Music, based on the last song.'),
     range('skipSeconds', 'Skip forward and back by', 10, 5, 60, 5, ' s'),
     yes('prevRestarts', 'Previous restarts a song past 3 seconds', true),
@@ -116,9 +118,12 @@ export const SECTIONS = [
     custom('spotify', 'spotifyClientId', 'Spotify', ''),
     pick('spotifyPlayer', 'Play Spotify songs with', 'here', { here: 'YouTube Music or my files', web: "Spotify's web player, hidden", solo: "Spotify's own player (Premium)", app: 'The Spotify app (Premium)' }, 'The first is the lightest. The web player works with a free account. If Spotify cannot play a song, it comes from YouTube Music instead.'),
     custom('web', 'web', "Set up Spotify's web player", null, 'It runs in the Edge or Chrome on this PC, out of sight, and closes itself a few minutes after the music stops. It can use 1 GB of memory, so avoid it on an older PC. Free accounts still get Spotify\'s adverts and sound quality.'),
+    yes('likeSpotify', 'Keep my likes and Spotify the same', true, 'Songs you like here go to your Liked Songs on Spotify, and the other way round. It checks when the app opens and when you like something.'),
+    custom('likes', 'likes', 'Likes on Spotify', null),
     custom('soloist', 'soloist', "Set up Spotify's hidden player", null, 'Spotify calls it Soloist. ToastiAudio downloads it from Spotify, and it uses far less memory than the Spotify app.'),
     custom('import', 'import', 'Copy playlists from Spotify', null, 'Copies become ToastiAudio playlists. Songs play from your own files when you have them, or else from YouTube Music, so they work without Premium.'),
     pick('ytKind', 'YouTube Music search looks for', 'song', { song: 'Songs', video: 'Videos' }),
+    pick('ytView', 'Show YouTube songs as', 'video', { video: 'Video', music: 'Music, with just the cover' }, 'You can also switch above the cover. Adverts still play in both.'),
     yes('ytRetry', 'Try another upload when one cannot be played', true),
     custom('extensions', 'extensions', 'Browser extensions', [], 'These run in the YouTube player, and your own also run in Spotify\'s web player. SponsorBlock skips sponsor messages and other parts people have marked. It comes from its maker the first time you switch it on. Only add extensions you trust.'),
     pick('radioOrder', 'Sort radio stations by', 'clickcount', { clickcount: 'Popularity', votes: 'Votes', bitrate: 'Sound quality' }),
@@ -134,6 +139,7 @@ export const SECTIONS = [
     yes('startWithWindows', 'Open when Windows starts', false),
     yes('startInTray', 'Go straight to the tray when Windows opens it', true),
     yes('rememberWindow', 'Remember window size and position', true),
+    pick('miniStyle', 'Mini player', 'app', { app: 'Small app, with your list', card: 'Cover and controls', bar: 'Slim bar' }, 'The button at the bottom right switches to it. The last two stay on top of other windows.'),
     yes('alwaysOnTop', 'Keep window on top', false),
     yes('songNotify', 'Notify me when the song changes', false, 'Only while ToastiAudio is in the background.'),
     yes('screenOn', 'Keep the screen on while showing lyrics', false, 'Only while a song is playing.'),
@@ -155,7 +161,8 @@ export const SECTIONS = [
     custom('keyReset', 'keyReset', 'Put all shortcuts back', null),
   ] },
   { id: 'updates', label: 'Updates', items: [
-    pick('updates', 'Updates', 'auto', { auto: 'Download automatically', ask: 'Ask me first', off: 'Only when I check' }, 'Checked when the app opens and every few hours. Updates install when you close or restart ToastiAudio, never in the middle of a song.'),
+    pick('updates', 'Updates', 'auto', { auto: 'Update automatically', ask: 'Only tell me', off: 'Only when I check' }, 'ToastiAudio looks when it opens and every few hours.'),
+    yes('updateNotice', 'Show the slice of toast when there is an update', false, 'With automatic updates it counts down 5 seconds, and you can cancel. Pointing at it stops the count. With this off, updates install when you close ToastiAudio.'),
     custom('update', 'update', 'This version', null),
   ] },
   { id: 'system', label: 'App', items: [
@@ -176,8 +183,11 @@ export const SECTIONS = [
   ] },
 ];
 
+// What most people need. The settings page opens on these, and everything is under Advanced.
+export const MAIN = { id: 'main', label: 'Main settings', items: ['theme', 'folders', 'spotifyClientId', 'spotifyPlayer', 'lyrics', 'motion', 'visualizer', 'miniStyle', 'closeToTray', 'updates', 'update'].map((k) => SECTIONS.flatMap((s) => s.items).find((i) => i.key === k)) };
+
 export const DEFAULTS = Object.fromEntries(SECTIONS.flatMap((s) => s.items).filter((i) => i.def !== null).map((i) => [i.key, i.def]));
-Object.assign(DEFAULTS, { volume: 0.8, muted: false, repeat: 'off', shuffle: false, showPanel: true, breadAsked: false, ownExtensions: [] });
+Object.assign(DEFAULTS, { volume: 0.8, muted: false, repeat: 'off', shuffle: false, showPanel: true, breadAsked: false, lastVolume: 0.5, smart: false, ownExtensions: [] });
 
 const COMBO = /^(Ctrl\+)?(Alt\+)?(Shift\+)?(Super\+)?([A-Z0-9]|F([1-9]|1\d|2[0-4])|Space|Up|Down|Left|Right|Home|End|PageUp|PageDown|Insert|Delete|Comma|Period|Slash|Semicolon|Quote|Minus|Equal|BracketLeft|BracketRight|Backslash|Backquote|Num(\d|add|sub|mult|div|dec))$/;
 // Shortcuts that work everywhere need a modifier, so they never swallow normal typing.

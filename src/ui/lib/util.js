@@ -20,7 +20,6 @@ export const art = (t, size = 96) => (!t ? '' : t.src === 'local' ? !t.hasArt &&
 export const fits = (rule, t) => rule === 'all' || !t || (rule === 'art' ? !!art(t) : rule === 'noart' ? !art(t) : rule === 'files' ? t.src === 'local' : t.src === 'url');
 export const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 export const match = (q) => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return (t) => { const s = `${t.title}\n${t.artist}\n${t.album || ''}`.toLowerCase(); return w.every((x) => s.includes(x)); }; };
-export const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const lum = (h) => { const [r, g, b] = rgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };

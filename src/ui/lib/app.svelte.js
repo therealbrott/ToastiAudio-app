@@ -1,5 +1,6 @@
 import { untrack } from 'svelte';
 import { DEFAULTS, THEMES } from '../../shared/settings.js';
+import { songKey } from '../../shared/mix.js';
 import { accentFrom, call, many, collator, contrast, inkOn, mix } from './util.js';
 
 class App {
@@ -22,13 +23,28 @@ class App {
   spWaiting = $state(false);
   copying = $state.raw(null);
   update = $state.raw({ step: 'idle' });
+  slice = $state.raw(null); // the update being offered
+  told = new Set();
+  likes = $state.raw([]);
+  likeState = $state.raw({ step: 'off' });
+  likedKeys = $derived(new Set(this.likes.map((t) => t.key)));
   taken = $state.raw([]);
   history = $state.raw([]);
   artAccent = $state(null);
-  mini = $state(false);
+  mini = $state(''); // '', 'app', 'card' or 'bar'
+  peek = $state(false); // the small app shows what is playing in place of the list
   info = {};
 
-  go(name, extra = {}) { this.view = { name, ...extra }; if (name !== 'songs') this.query = ''; }
+  async setMini(mode) {
+    if (mode === this.mini) return;
+    this.menu = null; this.peek = false;
+    await call('mini', mode); this.mini = mode;
+    if (mode && mode !== this.settings.miniStyle) this.set({ miniStyle: mode });
+    requestAnimationFrame(() => requestAnimationFrame(() => call('miniShown')));
+  }
+  nextMini() { const m = ['app', 'card', 'bar']; return this.setMini(m[(m.indexOf(this.mini) + 1) % 3]); }
+
+  go(name, extra = {}) { this.peek = false; this.view = { name, ...extra }; if (name !== 'songs') this.query = ''; }
   toast(text, action) {
     const id = Math.random();
     if (this.toasts.some((t) => t.text === text)) return;
@@ -68,6 +84,24 @@ class App {
     if (open) this.go('playlist', { id });
     return id;
   }
+  liked(t) { return this.likedKeys.size > 0 && !!t && this.likedKeys.has(songKey(t)); }
+  async like(tracks, on = !tracks.every((t) => this.liked(t))) {
+    const r = await this.try(() => call('like', $state.snapshot(tracks), on)); if (!r) return;
+    const gone = new Set(r.gone); this.likes = [...r.add, ...this.likes.filter((t) => !gone.has(t.key))];
+    if (on) this.onLike?.(tracks);
+    if (on && this.likeState.step === 'permission' && !this.told.has('like')) { this.told.add('like'); this.toast('Liked here. Spotify needs your OK once before likes can go there too.', { label: 'Allow', run: () => this.connectSpotify() }); }
+  }
+  // Offers an update once per version, when the window can be seen. Windows says it when it cannot.
+  offer(u) {
+    const s = this.settings, key = u.step + u.version;
+    if (!s.updateNotice || this.told.has(key) || !(u.step === 'ready' || (u.step === 'available' && s.updates === 'ask'))) return;
+    this.told.add(key);
+    const show = () => { if (this.update.step === u.step && this.settings.updateNotice) this.slice = u; };
+    if (!document.hidden) return show();
+    call('updateNote'); document.addEventListener('visibilitychange', show, { once: true });
+  }
+  async installNow() { this.onLeave?.(); await this.set({}, true); await call('installUpdate'); }
+
   heard(t) {
     if (!this.settings.history) return;
     const x = $state.snapshot(t); this.history = [{ ...x, at: Date.now() }, ...this.history].slice(0, 1000);
@@ -126,18 +160,19 @@ export async function boot() {
   let dark = b.night;
   on('night', (v) => { dark = v; app.night(v); });
   app.solo = b.soloist; on('soloist', (s) => { app.solo = s; });
-  app.web = b.web; on('web', (s) => { app.web = s; });
+  app.web = b.web; app.mini = b.mini; on('web', (s) => { app.web = s; });
   on('taken', (l) => { app.taken = l; });
   on('copying', (x) => { app.copying = x; });
   on('goto', (name, extra) => app.go(name, extra || {}));
   app.update = b.update;
   on('update', (u) => {
     app.update = u;
-    const get = { label: 'Update', run: () => call('getUpdate') }, now = { label: 'Restart now', run: () => call('installUpdate') };
-    if (u.step === 'available') app.toast(`ToastiAudio ${u.version} is available`, get);
-    if (u.step === 'ready') app.toast(`ToastiAudio ${u.version} is ready. It installs when you close the app.`, now);
+    app.offer(u);
     if (u.step === 'error' && u.asked) app.toast(u.error);
   });
+  on('likeState', (s) => { app.likeState = s; }); on('likes', (l) => { app.likes = l; });
+  call('likes').then((r) => { app.likes = r.list; app.likeState = r.state; if (app.settings.likeSpotify && b.spotify) setTimeout(() => call('syncLikes'), 4000); });
+  if (['ready', 'available'].includes(b.update.step)) app.offer(b.update);
   call('history').then((l) => { app.history = l; });
   if (b.updatedFrom) app.toast(`Updated to ${b.version}`);
   $effect.root(() => { $effect(() => { app.settings.followWindows; app.settings.dayTheme; app.settings.nightTheme; untrack(() => app.night(dark)); }); });

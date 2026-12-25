@@ -13,7 +13,7 @@ Then choose **Find music on this PC**, or drop files on the window.
 | Source | How it plays | Needs |
 | --- | --- | --- |
 | Your files | MP3, FLAC, WAV, M4A, AAC, OGG, Opus and WebM play directly. WMA, AIFF, ALAC, APE, WavPack, TTA, DSD, AC3, DTS, AU, tracker modules (IT, XM, S3M, MOD, MO3) and game music (NSF, SPC, VGM) are converted once, then reused. | Nothing |
-| YouTube Music | YouTube's own embedded player. The video stays visible, and YouTube may show ads. | Internet |
+| YouTube Music | YouTube's own embedded player. A **Music / Video** switch above the cover hides or shows the video, and YouTube may show ads. | Internet |
 | Spotify | Search and playlists come from Spotify. ToastiAudio plays your own file or the YouTube Music version, so the Spotify app stays closed. You can also use Spotify's web player, which works with a free account, or Spotify's own player or app with Premium. A song Spotify cannot play comes from YouTube Music instead. | The setup below |
 | Radio | Station search, or paste a stream link. | Internet |
 
@@ -27,50 +27,62 @@ You sign in on Spotify's page with your own account, and ToastiAudio never sees 
 
 1. Someone with Premium creates an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard), with **Web API** ticked and the redirect URI `http://127.0.0.1:43879/callback`.
 2. They add up to five friends under **User Management** and share the Client ID with them.
-3. Each person pastes it in **Settings, Streaming** and chooses **Connect Spotify**.
+3. Each person pastes it in **Settings, Advanced, Streaming** and chooses **Connect Spotify**.
 
-No Client ID? **Settings, Streaming, Open Spotify data file** reads the zip Spotify sends when you ask for your [account data](https://www.spotify.com/account/privacy/).
+No Client ID? **Settings, Advanced, Streaming, Open Spotify data file** reads the zip Spotify sends when you ask for your [account data](https://www.spotify.com/account/privacy/).
 
 Spotify asks you to sign in again about every 180 days.
 
 ### Spotify's web player, on a free account
 
-Under **Settings, Streaming**, set **Play Spotify songs with** to **Spotify's web player, hidden**, open the Spotify window once to sign in, then close it. It runs out of sight in the Edge or Chrome on your PC, with its own sign-in and its own extensions. It can use 1 GB of memory, and free accounts still get Spotify's adverts.
+Under **Settings, Advanced, Streaming**, set **Play Spotify songs with** to **Spotify's web player, hidden**, open the Spotify window once to sign in, then close it. It runs out of sight in the Edge or Chrome on your PC, with its own sign-in and its own extensions. It can use 1 GB of memory, and free accounts still get Spotify's adverts.
 
 ### Spotify's own player, on Premium
 
-This needs your own Premium account. Under **Settings, Streaming**, set **Play Spotify songs with** to **Spotify's own player (Premium)**, then follow the three steps there. ToastiAudio downloads [Spotify Soloist](https://developer.spotify.com/documentation/soloist) from Spotify, and you make your own key for it. Do not share the key.
+This needs your own Premium account. Under **Settings, Advanced, Streaming**, set **Play Spotify songs with** to **Spotify's own player (Premium)**, then follow the three steps there. ToastiAudio downloads [Spotify Soloist](https://developer.spotify.com/documentation/soloist) from Spotify, and you make your own key for it. Do not share the key.
 
 ## Updates
 
-ToastiAudio checks for a new version when it opens and installs it when you close the app. You can make it ask first, or turn that off, under **Settings, Updates**.
+ToastiAudio checks for a new version when it opens and installs it when you close the app. Under **Settings, Advanced, Updates** you can make it only tell you, or turn that off. You can also turn on a slice of toast that pops up when an update is ready, counts down 5 seconds and restarts the app. You can cancel it, and pointing at it stops the count.
+
+## Likes and shuffle
+
+Press the heart to like a song. If Spotify is connected, your likes and Spotify's Liked Songs stay the same. If you connected before 0.2.4, Spotify asks for your OK once more. You can turn this off under **Settings, Advanced, Streaming**.
+
+Shuffle spreads artists out and leaves songs you just heard for later. Press it a second time for smart shuffle, which adds a new song after every three of yours. Liking a song brings similar ones forward, and skipping a new song early keeps that artist away. New songs play from YouTube Music, so on an older PC you can limit it to your own songs under **Settings, Advanced, Playback**.
+
+## Mini player
+
+The button at the bottom right makes the window small. There are three styles: a small app with your list, the cover with controls, and a slim bar.
 
 ## Windows media controls and shortcuts
 
-ToastiAudio shows the song, artist and cover in the Windows media controls, so media keys and taskbar widgets can control it. Shortcuts that work from other programs are off until you turn them on under **Settings, Shortcuts**. Keys and mouse buttons inside the window are under **Settings, Keys and mouse**.
+ToastiAudio shows the song, artist and cover in the Windows media controls, so media keys and taskbar widgets can control it. Shortcuts that work from other programs are off until you turn them on under **Settings, Advanced, Shortcuts**. Keys and mouse buttons inside the window are under **Settings, Advanced, Keys and mouse**.
 
 ## Browser extensions
 
-**Settings, Streaming** can add SponsorBlock to the YouTube player, or your own unpacked extension. uBlock Origin Lite does not work in the engine ToastiAudio runs on.
+**Settings, Advanced, Streaming** can add SponsorBlock to the YouTube player, or your own unpacked extension. uBlock Origin Lite does not work in the engine ToastiAudio runs on.
 
 ## Lyrics and captions
 
 Lyrics come from inside the file, then from an LRC, TTML or TXT file with the same name beside it (or in a `lyrics` folder), then from [LRCLIB](https://lrclib.net). You can limit this to your files or turn it off.
 
-Auto captions are under **Settings, Experimental** and are off by default. They run Whisper on your PC and download a model the first time. Singing is hard to transcribe, so expect mistakes.
+Auto captions are under **Settings, Advanced, Experimental** and are off by default. They run Whisper on your PC and download a model the first time. Singing is hard to transcribe, so expect mistakes.
 
 ## Older PCs
 
-Low-power mode turns itself on when a PC has 4 or fewer threads or under 7 GB of memory. It removes the visualiser, blur and heavy animation. You can force it on or off under **Settings, App**.
+Low-power mode turns itself on when a PC has 4 or fewer threads or under 7 GB of memory. It removes the visualiser, blur and heavy animation. You can force it on or off under **Settings, Advanced, App**.
 
 ## Phone remote
 
-Turn it on under **Settings, Phone remote** and scan the code while your phone is on the same Wi-Fi. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
+Turn it on under **Settings, Advanced, Phone remote** and scan the code while your phone is on the same Wi-Fi. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
 
 ## What leaves your PC
 
 | Service | What it receives | Turn it off |
 | --- | --- | --- |
+| Spotify | If connected: your searches, and the songs you like | Settings, Advanced, Streaming |
+| YouTube Music | With smart shuffle on: the title and artist of songs it finds similar ones for | Settings, Advanced, Playback |
 | LRCLIB | Title, artist, album and length of the song you play | Settings, Lyrics |
 | Deezer | Title and artist of songs with no album or art | Settings, Music folders |
 | YouTube, Spotify, Radio Browser | Your searches and what you play there | Do not use them |

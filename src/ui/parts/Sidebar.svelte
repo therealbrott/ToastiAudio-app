@@ -3,8 +3,8 @@
   import { player } from '../lib/player.svelte.js';
   import { call } from '../lib/util.js';
   import Icon from './Icon.svelte';
-  const nav = [['songs', 'Songs'], ['albums', 'Albums'], ['artists', 'Artists'], ['history', 'History'], ['stream', 'Streaming'], ['lyrics', 'Lyrics'], ['settings', 'Settings']];
-  const icons = { songs: 'songs', albums: 'album', artists: 'artist', stream: 'stream', history: 'history', lyrics: 'lyrics', settings: 'settings' };
+  const nav = [['songs', 'Songs'], ['liked', 'Liked'], ['albums', 'Albums'], ['artists', 'Artists'], ['history', 'History'], ['stream', 'Streaming'], ['lyrics', 'Lyrics'], ['settings', 'Settings']];
+  const icons = { songs: 'songs', liked: 'liked', albums: 'album', artists: 'artist', stream: 'stream', history: 'history', lyrics: 'lyrics', settings: 'settings' };
   let busy = $state('');
   async function openSpotify(l) {
     busy = l.id;
@@ -12,13 +12,22 @@
     busy = '';
     if (r) app.go('group', { title: r.name, tracks: r.tracks });
   }
+  function lists(e) {
+    const r = e.currentTarget.getBoundingClientRect();
+    app.menu = { x: r.left, y: r.bottom, title: 'Playlists', items: [
+      ...app.playlists.map((p) => ({ label: p.name, run: () => app.go('playlist', { id: p.id }) })), ...(app.playlists.length ? [null] : []),
+      ...app.spLists.map((l) => ({ label: `Spotify: ${l.name}`, run: () => openSpotify(l) })), ...(app.spLists.length ? [null] : []),
+      { label: 'New playlist', run: () => (app.ask = { title: 'New playlist', value: '', button: 'Create playlist', done: (n) => app.newPlaylist(n) }) }, { label: 'Open a playlist or song file', run: load },
+    ] };
+  }
   const load = () => app.try(async () => {
     const r = await call('pickFiles'); if (!r) return;
     app.took(r); if (r.tracks.length) player.play(r.tracks);
   }, 'Could not open that');
 </script>
-<nav aria-label="Main">
-  {#each nav.filter(([id]) => id !== 'history' || app.settings.history) as [id, label] (id)}<button class="item" class:on={app.view.name === id} aria-current={app.view.name === id ? 'page' : undefined} onclick={() => app.go(id)}><Icon name={icons[id]} size={18} />{label}</button>{/each}
+<nav aria-label="Main" class:tabs={app.mini === 'app'}>
+  {#if app.mini === 'app'}<button class="item" class:on={app.peek} aria-pressed={app.peek} title="Now playing" onclick={() => (app.peek = !app.peek)}><Icon name="panel" size={18} /><span class="word">Now playing</span></button><button class="item" class:on={!app.peek && app.view.name === 'playlist'} title="Playlists" onclick={lists}><Icon name="folder" size={18} /><span class="word">Playlists</span></button>{/if}
+  {#each nav.filter(([id]) => id !== 'history' || app.settings.history) as [id, label] (id)}<button class="item" class:on={app.view.name === id && !app.peek} title={app.mini ? label : undefined} aria-current={app.view.name === id ? 'page' : undefined} onclick={() => app.go(id)}><Icon name={icons[id]} size={18} /><span class="word">{label}</span></button>{/each}
   <div class="top"><h3>Playlists</h3><button class="icon" aria-label="New playlist" title="New playlist" onclick={() => (app.ask = { title: 'New playlist', value: '', button: 'Create playlist', done: (n) => app.newPlaylist(n) })}><Icon name="plus" size={17} /></button><button class="icon" aria-label="Open a playlist or song file" title="Open a playlist or song file" onclick={load}><Icon name="folder" size={17} /></button></div>
   <div class="lists">
     {#each app.playlists as p (p.id)}<button class="item" class:on={app.view.id === p.id} onclick={() => app.go('playlist', { id: p.id })} ondragover={(e) => e.preventDefault()}><span dir="auto">{p.name}</span><small>{p.tracks.length}</small></button>
@@ -38,4 +47,6 @@
   .lists { flex: 1; overflow-y: auto; margin-right: -8px; padding-right: 2px; }
   .lists p { padding: 4px 11px; font-size: .92em; }
   .sp { margin: 14px 0 4px 11px; }
+  .tabs { flex-direction: row; gap: 1px; padding: 4px 8px; border-bottom: 1px solid var(--line); } .tabs .item { flex: 1; justify-content: center; padding: 5px 0; } .tabs .item.on { background: var(--soft); }
+  .tabs :is(.top, .lists) { display: none; } .tabs .word { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 </style>

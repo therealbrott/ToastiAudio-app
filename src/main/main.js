@@ -22,6 +22,7 @@ import * as youtube from './youtube.js';
 import * as remote from './remote.js';
 import * as importer from './importer.js';
 import * as updates from './updates.js';
+import * as likes from './likes.js';
 import { freshenExtensions, initExtensions, isExtension, syncExtensions } from './extensions.js';
 import { initSafe, localOk, onDrive, shareOf } from './safe.js';
 
@@ -41,6 +42,7 @@ const pairing = new JsonFile(path.join(data, 'remote.json'), {});
 const found = new JsonFile(path.join(data, 'youtube-matches.json'), {});
 const memo = new JsonFile(path.join(data, 'window.json'), {});
 const played = new JsonFile(path.join(data, 'history.json'), []);
+const liked = new JsonFile(path.join(data, 'likes.json'), { list: [], drop: [] });
 const files = [played, found, memo, settings, library, lists, queue, secrets, pairing];
 const S = () => settings.data;
 initSafe(() => [...S().folders, ...(memo.data.shares || [])]);
@@ -55,7 +57,7 @@ if (!S().gpu) app.disableHardwareAcceleration();
 if (!S().mediaCard) app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
 if (!app.requestSingleInstanceLock()) app.quit();
 
-let win, tray, mini = false, quitting = false, ytPort = 0, scanning = null, toOpen = [];
+let win, tray, mini = '', fullSize = null, miniTimer, quitting = false, ytPort = 0, scanning = null, toOpen = [];
 const send = (name, ...a) => { if (win && !win.isDestroyed()) win.webContents.send(name, ...a); };
 const icon = () => nativeImage.createFromPath(path.join(ROOT, 'build', 'icon.png'));
 const byPath = () => new Map(library.data.tracks.map((t) => [t.path, t]));
@@ -189,7 +191,38 @@ function toTray() {
   win.hide();
   if (!hinted && !memo.data.hinted) { hinted = true; memo.set({ ...memo.data, hinted: true }); tray?.displayBalloon({ title: 'ToastiAudio is still open', content: 'Find it in the tray. Right-click it to quit.', icon: icon() }); }
 }
-function keepBounds() { if (!mini && !win.isMinimized() && !win.isFullScreen() && S().rememberWindow) memo.set({ ...memo.data, max: win.isMaximized(), bounds: win.getNormalBounds() }); }
+function keepBounds() {
+  if (mini) { if (S().rememberWindow && !win.isMinimized()) memo.set({ ...memo.data, small: { ...memo.data.small, [mini]: win.getBounds() } }); return; }
+  if (!win.isMinimized() && !win.isFullScreen() && S().rememberWindow) memo.set({ ...memo.data, max: win.isMaximized(), bounds: win.getNormalBounds() });
+}
+// The small windows: width, height, then the least and most they can be stretched to. 0 is no limit.
+const SMALL = { app: [380, 620, 350, 420, 640, 0], card: [300, 480, 260, 420, 420, 640], bar: [520, 128, 430, 128, 900, 128] };
+const onScreen = (b) => screen.getAllDisplays().some(({ workArea: w }) => b.x + b.width > w.x + 60 && b.x < w.x + w.width - 60 && b.y >= w.y - 10 && b.y < w.y + w.height - 40);
+function setMini(mode) {
+  mode = SMALL[mode] ? mode : '';
+  if (mode === mini) return;
+  clearTimeout(boundsTimer); keepBounds();
+  // Out of sight for the moment in which the window and the page change size, so neither is seen half done.
+  win.setOpacity(0); clearTimeout(miniTimer); miniTimer = setTimeout(() => win.setOpacity(1), 700);
+  if (!mini) fullSize = { max: win.isMaximized(), bounds: win.getNormalBounds() };
+  const from = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
+  mini = mode;
+  if (win.isFullScreen()) win.setFullScreen(false);
+  if (win.isMaximized()) win.unmaximize();
+  win.setMinimumSize(1, 1); win.setMaximumSize(0, 0);
+  if (mode) {
+    const z = S().zoom / 100, [w, h, lw, lh, hw, hh] = SMALL[mode].map((n) => Math.round(n * z));
+    const old = S().rememberWindow && memo.data.small?.[mode], fit = (n, lo, hi) => Math.max(lo, hi ? Math.min(n, hi) : n);
+    let b = { width: w, height: h };
+    if (old && onScreen(old)) b = { x: old.x, y: old.y, width: fit(old.width, lw, hw), height: fit(old.height, lh, hh) };
+    else { const a = screen.getDisplayMatching(from).workArea; b.x = Math.max(a.x, Math.min(from.x + from.width - w, a.x + a.width - w)); b.y = Math.max(a.y, Math.min(from.y, a.y + a.height - h)); }
+    win.setBounds(b); win.setMinimumSize(lw, lh); if (hw || hh) win.setMaximumSize(hw || 9999, hh || 9999);
+  } else { win.setBounds(fullSize.bounds); win.setMinimumSize(780, 520); if (fullSize.max) win.maximize(); }
+  win.setMaximizable(!mode);
+  win.setAlwaysOnTop(mode === 'bar' || mode === 'card' || S().alwaysOnTop);
+  try { win.setTitleBarOverlay({ color: '#00000000', symbolColor: S().text, height: mode ? 32 : 40 }); } catch {}
+  memo.set({ ...memo.data, mini: mode });
+}
 function lastBounds() {
   const b = memo.data.bounds;
   if (!S().rememberWindow || !b) return {};
@@ -197,7 +230,7 @@ function lastBounds() {
   const seen = screen.getAllDisplays().some(({ workArea: w }) => b.x + b.width > w.x + 80 && b.x < w.x + w.width - 80 && b.y >= w.y - 10 && b.y < w.y + w.height - 60);
   return seen ? b : { width: b.width, height: b.height };
 }
-let noted = '', awake = null;
+let boundsTimer, noted = '', awake = null;
 async function songChanged(t) {
   const key = t ? t.id : ''; if (key === noted) return; noted = key;
   if (!t || !S().songNotify || (win.isVisible() && win.isFocused())) return;
@@ -212,7 +245,7 @@ function trayMenu(title) {
     ...(title ? [{ label: title.slice(0, 60).replaceAll('&', '&&'), enabled: false }, { type: 'separator' }] : []),
     { label: isPlaying ? 'Pause' : 'Play', click: go('toggle') }, { label: 'Next', click: go('next') }, { label: 'Previous', click: go('prev') }, { type: 'separator' },
     { label: 'Open ToastiAudio', click: showWindow }, { label: 'Settings', click: () => { showWindow(); send('goto', 'settings'); } },
-    u.step === 'ready' ? { label: `Restart to update to ${u.version}`, click: () => updates.install() } : { label: 'Check for updates', click: () => { showWindow(); send('goto', 'settings', { section: 'updates' }); try { updates.check(true); } catch {} } },
+    u.step === 'ready' ? { label: `Restart to update to ${u.version}`, click: () => calls.installUpdate() } : { label: 'Check for updates', click: () => { showWindow(); send('goto', 'settings', { section: 'updates' }); try { updates.check(true); } catch {} } },
     { type: 'separator' }, { label: 'Quit', click: () => { quitting = true; app.quit(); } },
   ]));
 }
@@ -231,12 +264,12 @@ function applySystem(changed) {
     const n = parseInt(s.bg.slice(1), 16), light = ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 140;
     if (!s.followWindows) nativeTheme.themeSource = light ? 'light' : 'dark';
     win.setBackgroundColor(s.bg);
-    try { win.setTitleBarOverlay({ color: '#00000000', symbolColor: s.text, height: 40 }); } catch {}
+    try { win.setTitleBarOverlay({ color: '#00000000', symbolColor: s.text, height: mini ? 32 : 40 }); } catch {}
   }
 }
 
 const calls = {
-  boot: () => ({ settings: S(), playlists: lists.data, tracks: library.data.tracks, queue: S().remember || S().rememberSong ? queue.data : null, weak, lowPower: lowPower(), version: app.getVersion(), ytPort, spotify: spotify.connected(), redirect: spotify.REDIRECT, scanning: !!scanning, night: nativeTheme.shouldUseDarkColors, soloist: soloist.soloistState(), web: web.webState(), update: updates.updateState(), updatedFrom }),
+  boot: () => ({ settings: S(), playlists: lists.data, tracks: library.data.tracks, queue: S().remember || S().rememberSong ? queue.data : null, weak, lowPower: lowPower(), version: app.getVersion(), ytPort, spotify: spotify.connected(), redirect: spotify.REDIRECT, scanning: !!scanning, night: nativeTheme.shouldUseDarkColors, soloist: soloist.soloistState(), web: web.webState(), resume: !!back?.playing, mini: S().rememberWindow ? memo.data.mini || '' : '', update: updates.updateState(), updatedFrom }),
   ready: () => { const f = toOpen; toOpen = []; if (f.length) openFiles(f); if (S().scanOnStart && S().folders.length) scan(); else lookup(); },
   set: async (patch) => {
     const c = cleanSettings(patch);
@@ -245,6 +278,7 @@ const calls = {
     settings.data = { ...S(), ...c }; settings.save();
     applySystem(c);
     if (c.findAlbums) lookup();
+    if ('likeSpotify' in c) likes.sync();
     if (S().spotifyPlayer !== was) syncPlayer();
     if ('performance' in c) send('power', lowPower());
     if ('remoteOn' in c || 'remotePort' in c) try { await syncRemote(); } catch (e) {
@@ -257,6 +291,9 @@ const calls = {
   savePlaylists: (l) => { if (Array.isArray(l)) lists.set(l); },
   saveQueue: (q) => queue.set(q),
   heard: (t) => { if (S().history && t?.id) played.set([{ ...t, at: Date.now() }, ...played.data].slice(0, 1000)); },
+  likes: () => likes.likesNow(),
+  like: (tracks, on) => likes.like(Array.isArray(tracks) ? tracks.slice(0, 10000) : [], !!on),
+  syncLikes: () => likes.sync(),
   history: () => { const m = new Map(library.data.tracks.map((t) => [t.id, t])); return played.data.map((t) => (m.has(t.id) ? { ...m.get(t.id), at: t.at } : t)); },
   setHistory: (l) => { if (Array.isArray(l)) played.set(l.slice(0, 1000)); },
   scan: () => scan(),
@@ -289,7 +326,7 @@ const calls = {
   },
   exportAll: async () => {
     const r = await dialog.showSaveDialog(win, { defaultPath: 'ToastiAudio backup.json', filters: [{ name: 'ToastiAudio backup', extensions: ['json'] }] });
-    if (!r.canceled) await fsp.writeFile(r.filePath, JSON.stringify({ toastiBackup: 1, settings: { ...S(), spotifyClientId: '' }, playlists: lists.data })); return !r.canceled;
+    if (!r.canceled) await fsp.writeFile(r.filePath, JSON.stringify({ toastiBackup: 1, settings: { ...S(), spotifyClientId: '' }, playlists: lists.data, likes: liked.data.list })); return !r.canceled;
   },
   importAll: async () => {
     const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'ToastiAudio backup', extensions: ['json'] }] });
@@ -302,7 +339,7 @@ const calls = {
     for (const k of ['remoteOn', 'remotePort', 'loopback', 'updates', 'startWithWindows', 'extensions', 'ownExtensions', ...(s.spotifyClientId ? [] : ['spotifyClientId'])]) delete s[k];
     if (s.bgImage && !localOk(s.bgImage)) delete s.bgImage;
     if (s.folders) s.folders = s.folders.filter((f) => localOk(f));
-    return { settings: s, playlists: (Array.isArray(j.playlists) ? j.playlists : []).filter((p) => typeof p?.id === 'string' && typeof p.name === 'string' && Array.isArray(p.tracks)).map((p) => ({ id: p.id, name: p.name, tracks: p.tracks.filter(ok) })) };
+    return { settings: s, likes: (Array.isArray(j.likes) ? j.likes : []).filter(ok), playlists: (Array.isArray(j.playlists) ? j.playlists : []).filter((p) => typeof p?.id === 'string' && typeof p.name === 'string' && Array.isArray(p.tracks)).map((p) => ({ id: p.id, name: p.name, tracks: p.tracks.filter(ok) })) };
   },
   spImport: async () => { const r = await spotify.everything((n, of) => send('copying', { n, of })); return { ...importer.build(r.lists, library.data.tracks, found.data), refused: r.refused }; },
   fileImport: async (paths) => {
@@ -317,7 +354,17 @@ const calls = {
     if (hit) { found.data[t.id] = hit.ref; found.save(); }
     return hit?.ref || null;
   },
-  checkUpdate: () => updates.check(true), getUpdate: () => updates.download(), installUpdate: () => { quitting = true; updates.install(); },
+  checkUpdate: () => updates.check(true), getUpdate: () => updates.download(), installUpdate: () => {
+    if (updates.updateState().step !== 'ready') return;
+    memo.set({ ...memo.data, back: { at: Date.now(), playing: isPlaying, tray: !win.isVisible() } });
+    quitting = true; updates.install();
+  },
+  // The window is out of sight, so Windows says it instead.
+  updateNote: () => {
+    const u = updates.updateState(); if (!Notification.isSupported() || !['ready', 'available'].includes(u.step)) return;
+    note = new Notification({ title: `ToastiAudio ${u.version} is ${u.step === 'ready' ? 'ready' : 'out'}`, body: u.step === 'ready' ? 'Click to open ToastiAudio and update. If you leave it, it updates when you close the app.' : 'Click to see it. You can turn these off in Settings, under Updates.', icon: icon(), silent: true });
+    note.on('click', showWindow); note.show();
+  },
   syncExtensions: () => syncExtensions(),
   addExtension: async () => {
     const dir = (await dialog.showOpenDialog(win, { properties: ['openDirectory'], title: 'Choose an unpacked extension' })).filePaths[0]; if (!dir) return null;
@@ -334,7 +381,7 @@ const calls = {
   openLink: (u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); },
   link, radio,
   ytSearch: (q, kind) => youtube.search(q, kind),
-  spLogin: () => spotify.login(), spLogout: () => spotify.logout(), spSearch: async (q) => inside(await spotify.search(q)), spSwap: (t) => swap([t])[0], spLists: () => spotify.playlists(),
+  spLogin: async () => { const r = await spotify.login(); likes.sync(); return r; }, spLogout: () => spotify.logout(), spSearch: async (q) => inside(await spotify.search(q)), spSwap: (t) => swap([t])[0], spLists: () => spotify.playlists(),
   spList: async (id) => inside(await spotify.playlist(id)), spPlay: (r, ms) => sp().play(r, ms), spPause: () => sp().pause(), spResume: () => sp().resume(),
   soloKey: (k) => soloist.setKey(String(k).trim()), soloStart: () => soloist.startSoloist(), webOpen: () => web.openWindow(), webStart: () => web.startWeb(),
   spSeek: (s) => sp().seek(s), spVolume: (v) => sp().volume(v), spState: () => sp().state(),
@@ -352,11 +399,8 @@ const calls = {
   remoteState: (s) => { const forPhone = ({ id, title, artist, album, duration, cover, live, i }) => ({ id: publicId(id), title, artist, album, duration, cover, live, i }); remote.pushState({ ...s, track: s.track && forPhone(s.track), next: s.next.map(forPhone) }); },
   playing: (on, title, t) => { win.setTitle(title ? `${title} · ToastiAudio` : 'ToastiAudio'); tray?.setToolTip((title || 'ToastiAudio').slice(0, 120)); thumbs(on); nowTitle = title; trayMenu(title); if (on) songChanged(t); },
   progress: (p, paused) => { if (S().taskbarProgress) win.setProgressBar(p > 0 && p <= 1 ? p : -1, { mode: paused ? 'paused' : 'normal' }); },
-  mini: (on) => {
-    mini = on;
-    if (on) { win.setMinimumSize(320, 120); win.normalBounds = win.getBounds(); win.setSize(420, 132); win.setAlwaysOnTop(true); }
-    else { win.setMinimumSize(780, 520); if (win.normalBounds) win.setBounds(win.normalBounds); win.setAlwaysOnTop(S().alwaysOnTop); }
-  },
+  mini: (mode) => setMini(mode),
+  miniShown: () => { clearTimeout(miniTimer); win.setOpacity(1); },
   fullscreen: () => win.setFullScreen(!win.isFullScreen()),
   restart: () => { quitting = true; app.relaunch(); app.quit(); },
 };
@@ -364,7 +408,7 @@ const calls = {
 async function openFiles(paths) { const r = await expand(paths).catch(() => null); if (r) send('open', r); }
 const fromArgs = (argv) => argv.slice(1).filter((a) => !a.startsWith('-') && (isAudio(a) || isPlaylist(a)) && fs.existsSync(a));
 
-let thumbIcons, isPlaying = false, nowTitle = '';
+let note, thumbIcons, isPlaying = false, nowTitle = '';
 function thumbs(on = isPlaying) {
   isPlaying = on;
   if (process.platform !== 'win32' || !win || win.isDestroyed()) return;
@@ -381,11 +425,12 @@ function createWindow() {
   });
   Menu.setApplicationMenu(null);
   win.once('ready-to-show', () => {
-    if (process.argv.includes('--tray')) return;
-    if (S().rememberWindow && memo.data.max) win.maximize();
+    if (S().rememberWindow && memo.data.mini) { const max = memo.data.max; setMini(memo.data.mini); fullSize.max = max; clearTimeout(miniTimer); win.setOpacity(1); }
+    if (process.argv.includes('--tray') || back?.tray) return;
+    if (!mini && S().rememberWindow && memo.data.max) win.maximize();
     process.env.TOASTI_DATA ? win.showInactive() : win.show();
   });
-  let boundsTimer; const later = () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(() => { if (!win.isDestroyed()) keepBounds(); }, 500); };
+  const later = () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(() => { if (!win.isDestroyed()) keepBounds(); }, 500); };
   win.on('resize', later); win.on('move', later);
   win.on('minimize', () => { if (S().minimizeToTray && tray) toTray(); });
   win.on('close', (e) => { if (!quitting && S().closeToTray) {
@@ -405,8 +450,9 @@ app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => { quitting = true; for (const f of files) try { f.flush(); } catch {} });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); soloist.stopSoloist(); web.killWeb(); });
 
-let updatedFrom = null;
+let updatedFrom = null, back = null; // back: what was going on before an update restarted the app
 app.whenReady().then(async () => {
+  if (memo.data.back) { const { back: b, ...rest } = memo.data; if (Date.now() - b.at < 10 * 60e3) back = b; memo.set(rest); }
   if (memo.data.version !== app.getVersion()) { updatedFrom = memo.data.version || null; memo.set({ ...memo.data, version: app.getVersion() }); }
   initMedia(path.join(data, 'media-cache'), () => S().cacheMB, (file) => library.data.tracks.find((t) => t.path === file)?.artUrl);
   await lyrics.initLyrics(path.join(data, 'lyrics'));
@@ -414,6 +460,7 @@ app.whenReady().then(async () => {
   soloist.initSoloist(path.join(data, 'soloist'), (s) => send('soloist', s), () => (S().muted ? 0 : S().volume));
   if (S().spotifyPlayer === 'solo') soloist.startSoloist().catch(() => {});
   web.initWeb(path.join(data, 'spotify-web'), (s) => send('web', s), () => (S().muted ? 0 : S().volume), () => S().ownExtensions, app.isPackaged ? '' : process.env.TOASTI_SPOTIFY_PAGE);
+  likes.initLikes(liked, spotify, () => S().likeSpotify, (state, list) => { send('likeState', state); if (list) send('likes', list); });
   toOpen = fromArgs(process.argv);
 
   const ui = path.join(ROOT, 'dist-ui');
