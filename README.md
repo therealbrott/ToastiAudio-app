@@ -126,4 +126,12 @@ npm run dist
 
 The roles and shares are as therealbrott describes them.
 
-The code is MIT licensed. The installer includes [FFmpeg](https://ffmpeg.org), a separate program under the GPL.
+## License
+
+Copyright © 2026 therealbrott. Licensed under [GPL v3](LICENSE), with required credit.
+
+- **You can** use it for anything, at home or at work, and share or change it.
+- **If you share it or your own version,** share the source code under the same license, and keep the credit written in [NOTICE.md](NOTICE.md).
+- **Please don't sell it.** ToastiAudio is free. This is a request, not a rule.
+
+NOTICE.md also lists the software it's built on. Versions up to 0.2.4 were released under the MIT license.

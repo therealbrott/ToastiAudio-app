@@ -173,6 +173,7 @@ export const SECTIONS = [
     custom('defaultApp', 'defaultApp', 'Open music files with ToastiAudio', null, 'Opens Windows settings, where you choose the file types.'),
     custom('backup', 'backup', 'Backup', null, 'Your settings and playlists in one file, for a new PC or a reinstall. Music files and sign-ins are not included.'),
     custom('reset', 'reset', 'Settings', null),
+    custom('about', 'about', 'About ToastiAudio', null, "Copyright © 2026 therealbrott. Free software under GPL v3, with no warranty. If you share it or your own version, share the source code and keep the credit. Please don't sell it."),
   ] },
   { id: 'lab', label: 'Experimental', items: [
     yes('captions', 'Auto captions', false, 'Writes timed captions on this PC when a song has no lyrics. Needs a one-time model download and uses a lot of power while it listens. Singing is hard to hear, so expect mistakes.'),

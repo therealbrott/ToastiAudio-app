@@ -375,6 +375,7 @@ const calls = {
   pauseKeys: (off) => hotkeys(!off),
   storage: () => folderSize(path.join(data, 'media-cache')),
   openData: () => shell.openPath(data),
+  openNotice: async () => { const e = await shell.openPath(app.isPackaged ? path.join(path.dirname(process.execPath), 'NOTICE.txt') : path.join(app.getAppPath(), 'NOTICE.md')); if (e) throw new Error('The license file could not be opened'); },
   defaultApps: () => shell.openExternal('ms-settings:defaultapps?registeredAppUser=ToastiAudio'),
   screenOn: (on) => { if (on && awake === null) awake = powerSaveBlocker.start('prevent-display-sleep'); if (!on && awake !== null) { powerSaveBlocker.stop(awake); awake = null; } },
   reveal: (p) => { if (isAudio(p) && localOk(p)) shell.showItemInFolder(p); },

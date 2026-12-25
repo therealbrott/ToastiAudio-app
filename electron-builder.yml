@@ -1,5 +1,17 @@
 appId: io.toasti.audio
 productName: ToastiAudio
+copyright: Copyright © 2026 therealbrott
+extraFiles:
+  - from: LICENSE
+    to: LICENSE.txt
+  - from: NOTICE.md
+    to: NOTICE.txt
+  - from: node_modules/svelte/LICENSE.md
+    to: licenses/svelte.txt
+  - from: node_modules/hls.js/LICENSE
+    to: licenses/hls.js.txt
+  - from: node_modules/@huggingface/transformers/LICENSE
+    to: licenses/transformers.js.txt
 directories:
   output: release
   buildResources: build

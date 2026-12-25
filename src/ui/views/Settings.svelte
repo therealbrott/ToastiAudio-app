@@ -107,6 +107,7 @@
               {#if app.copying}<span class="sub" role="status">{app.copying.of ? `Copying playlist ${app.copying.n + 1} of ${app.copying.of}` : 'Starting…'}</span>{/if}
               <details><summary>If copying from your account does not work</summary><p class="sub">Ask Spotify for your <button class="a" onclick={() => call('openLink', 'https://www.spotify.com/account/privacy/')}>account data</button>. It emails you a zip file, usually within a few days. Open that zip here. It works on free accounts.</p></details>
             {:else if it.type === 'clearHistory'}<span class="sub">{app.history.length} played</span><button id="s-clearHistory" onclick={() => app.clearHistory()}>Clear history</button>
+            {:else if it.type === 'about'}<button id="s-about" onclick={() => app.try(() => call('openNotice'))}>License and credits</button>
             {:else if it.type === 'defaultApp'}<button id="s-defaultApp" onclick={() => call('defaultApps')}>Choose in Windows</button>
             {:else if it.type === 'backup'}<button onclick={() => app.try(restore)}>Load backup</button><button id="s-backup" onclick={() => app.try(async () => { await app.set({}, true); if (await call('exportAll')) app.toast('Backup saved'); })}>Save backup</button>
             {:else if it.type === 'themes'}
