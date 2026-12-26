@@ -21,7 +21,11 @@ class App {
   spotify = $state(false);
   spLists = $state.raw([]);
   spWaiting = $state(false);
+  yt = $state.raw({ connected: false, links: [], lists: [] });
+  ytWaiting = $state(false);
+  ytShown = $derived([...(this.settings.ytSignIn ? this.yt.lists : []), ...(this.settings.ytLists ? this.yt.links : [])]);
   copying = $state.raw(null);
+  linking = $state.raw(null);
   update = $state.raw({ step: 'idle' });
   slice = $state.raw(null); // the update being offered
   told = new Set();
@@ -61,6 +65,39 @@ class App {
     this.spWaiting = true;
     await this.try(async () => { await this.set({}, true); try { await call('spLogin'); } catch (e) { if (id === this.#spTry) throw e; return; } this.spotify = true; this.spLists = await call('spLists'); this.toast('Spotify is connected'); }, 'Spotify did not connect');
     if (id === this.#spTry) this.spWaiting = false;
+  }
+
+  async loadYt() {
+    if (!this.settings.ytLists && !this.settings.ytSignIn) return;
+    const y = await call('ytNow'); this.yt = { ...y, lists: this.yt.lists };
+    if (!y.connected || !this.settings.ytSignIn) return;
+    const lists = await this.try(() => call('ytLists'), 'YouTube Music playlists did not load'); if (lists) this.yt = { ...this.yt, lists };
+  }
+  #ytTry = 0;
+  async connectYt(id, secret) {
+    const n = ++this.#ytTry; this.ytWaiting = true;
+    await this.try(async () => { try { await call('ytLogin', id, secret); } catch (e) { if (n === this.#ytTry) throw e; return; } await this.loadYt(); this.toast('YouTube Music is connected'); }, 'YouTube Music did not connect');
+    if (n === this.#ytTry) this.ytWaiting = false;
+  }
+
+  // Spotify songs give a Spotify link, everything else a YouTube Music one.
+  async copyLink(t) {
+    const sp = t.spId || (t.src === 'spotify' && t.ref);
+    await this.try(async () => {
+      const ref = !sp && (t.ref || await call('ytFind', { id: t.id, title: t.title, artist: t.artist, duration: t.duration }));
+      if (!sp && !ref) return this.toast(`${t.title} was not found on YouTube Music`);
+      await call('copy', sp ? 'https://open.spotify.com/track/' + sp : 'https://music.youtube.com/watch?v=' + ref);
+      this.toast(`${sp ? 'Spotify' : 'YouTube Music'} link copied`);
+    }, 'Could not copy the link');
+  }
+  async copyMix(tracks) {
+    if (this.linking) return;
+    this.linking = { n: 0, of: Math.min(50, tracks.length) };
+    await this.try(async () => {
+      const r = await call('ytMix', $state.snapshot(tracks)); await call('copy', r.url);
+      this.toast(`YouTube Music link copied${r.missing ? `, without ${r.missing} ${r.missing === 1 ? 'song' : 'songs'} it could not find` : ''}`);
+    }, 'Could not make the link');
+    this.linking = null;
   }
 
   #patch = {}; #timer;
@@ -157,12 +194,14 @@ export async function boot() {
   on('scan', (s) => { Object.assign(app.scan, s); if (s.error) app.toast('Scan stopped. ' + s.error); });
   on('lookup', (x) => { app.lookup = x; });
   on('spotify', (v) => { app.spotify = v; app.spLists = []; });
+  on('ytOut', () => { app.yt = { ...app.yt, connected: false, lists: [] }; });
   let dark = b.night;
   on('night', (v) => { dark = v; app.night(v); });
   app.solo = b.soloist; on('soloist', (s) => { app.solo = s; });
   app.web = b.web; app.mini = b.mini; on('web', (s) => { app.web = s; });
   on('taken', (l) => { app.taken = l; });
   on('copying', (x) => { app.copying = x; });
+  on('linking', (x) => { if (app.linking) app.linking = x; });
   on('goto', (name, extra) => app.go(name, extra || {}));
   app.update = b.update;
   on('update', (u) => {
@@ -177,7 +216,7 @@ export async function boot() {
   if (b.updatedFrom) app.toast(`Updated to ${b.version}`);
   $effect.root(() => { $effect(() => { app.settings.followWindows; app.settings.dayTheme; app.settings.nightTheme; untrack(() => app.night(dark)); }); });
   on('power', (v) => { app.low = v; });
-  $effect.root(() => { $effect(paint); });
+  $effect.root(() => { $effect(paint); $effect(() => { app.settings.ytLists; app.settings.ytSignIn; untrack(() => app.loadYt()); }); });
   if (b.spotify) call('spLists').then((l) => { app.spLists = l; }).catch(() => {});
   return b;
 }

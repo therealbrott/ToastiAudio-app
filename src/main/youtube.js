@@ -3,7 +3,7 @@ let client;
 const yt = () => (client ||= import('youtubei.js').then(({ Innertube }) => Innertube.create({ retrieve_player: false, generate_session_locally: true })).catch((e) => { client = null; throw e; }));
 const secs = (s) => String(s || '').split(':').reduce((n, x) => n * 60 + (+x || 0), 0);
 const art = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
-const make = (id, title, artist, duration, album = '') => ({ id: 'yt:' + id, src: 'yt', ref: id, title: title || id, artist: (artist || '').replace(/ - Topic$/, ''), album, duration: duration || 0, cover: art(id), coverBig: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
+export const make = (id, title, artist, duration, album = '') => ({ id: 'yt:' + id, src: 'yt', ref: id, title: title || id, artist: (artist || '').replace(/ - Topic$/, ''), album, duration: duration || 0, cover: art(id), coverBig: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
 
 export const warm = () => { yt().catch(() => {}); };
 export async function search(q, kind = 'song') {

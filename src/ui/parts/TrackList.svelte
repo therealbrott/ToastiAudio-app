@@ -36,7 +36,8 @@
       ...app.playlists.map((p) => ({ label: `Add to ${p.name}`, run: () => app.addTo(p.id, list) })),
       ...(onremove && !sort.key ? [null, { label: jump ? 'Remove from queue' : 'Remove from this playlist', run: () => onremove(idx) }] : []),
       ...(one?.src === 'local' ? [null, { label: 'Show in folder', run: () => call('reveal', one.path) }] : []),
-      ...(one?.src === 'yt' ? [null, { label: 'Open in YouTube Music', run: () => call('openLink', one.ref ? 'https://music.youtube.com/watch?v=' + one.ref : 'https://music.youtube.com/search?q=' + encodeURIComponent(`${one.artist} ${one.title}`)) }] : []),
+      ...(one && (one.spId || ['yt', 'spotify'].includes(one.src)) ? [null, { label: 'Copy song link', run: () => app.copyLink(one) }] : []),
+      ...(one?.src === 'yt' ? [{ label: 'Open in YouTube Music', run: () => call('openLink', one.ref ? 'https://music.youtube.com/watch?v=' + one.ref : 'https://music.youtube.com/search?q=' + encodeURIComponent(`${one.artist} ${one.title}`)) }] : []),
     ] };
   }
   function key(e) {

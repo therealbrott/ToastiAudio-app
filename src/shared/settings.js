@@ -122,6 +122,8 @@ export const SECTIONS = [
     custom('likes', 'likes', 'Likes on Spotify', null),
     custom('soloist', 'soloist', "Set up Spotify's hidden player", null, 'Spotify calls it Soloist. ToastiAudio downloads it from Spotify, and it uses far less memory than the Spotify app.'),
     custom('import', 'import', 'Copy playlists from Spotify', null, 'Copies become ToastiAudio playlists. Songs play from your own files when you have them, or else from YouTube Music, so they work without Premium.'),
+    yes('ytLists', 'Show YouTube Music playlists', false, 'Add playlists by link and they appear in the sidebar. They are read again each time you open them. No sign-in needed.'),
+    custom('ytLinks', 'ytLinks', 'Add a playlist by link', null, 'In YouTube Music, set the playlist to Public or Unlisted, then use Share to copy its link.'),
     pick('ytKind', 'YouTube Music search looks for', 'song', { song: 'Songs', video: 'Videos' }),
     pick('ytView', 'Show YouTube songs as', 'video', { video: 'Video', music: 'Music, with just the cover' }, 'You can also switch above the cover. Adverts still play in both.'),
     yes('ytRetry', 'Try another upload when one cannot be played', true),
@@ -180,6 +182,8 @@ export const SECTIONS = [
     pick('captionModel', 'Caption model', 'base', { tiny: 'Tiny, fastest', base: 'Base', small: 'Small, most accurate' }, 'Download size on a graphics card: 120, 210 or 590 MB. On the processor: 40, 80 or 250 MB.'),
     pick('captionDevice', 'Run captions on', 'auto', { auto: 'Automatic', webgpu: 'Graphics card', wasm: 'Processor' }),
     custom('language', 'captionLang', 'Song language', ''),
+    yes('ytSignIn', 'Sign in to YouTube Music', false, 'Shows your private playlists and liked music in the sidebar. You need a free key from Google, which takes about 10 minutes to make. ToastiAudio can only read, never change anything.'),
+    custom('ytAccount', 'ytAccount', 'Your Google key', null),
     yes('loopback', 'Visualise Spotify and YouTube', false, 'Listens to everything this PC is playing, including other programs. Nothing is recorded.'),
   ] },
 ];

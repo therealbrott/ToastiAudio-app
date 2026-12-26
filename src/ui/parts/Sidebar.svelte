@@ -13,11 +13,18 @@
     busy = '';
     if (r) app.go('group', { title: r.name, tracks: r.tracks });
   }
+  async function openYt(l) {
+    busy = l.id;
+    const r = await app.try(() => call('ytList', l.id), 'Could not open that YouTube playlist');
+    busy = '';
+    if (r) app.go('group', { title: l.name, tracks: r.tracks });
+  }
   function lists(e) {
     const r = e.currentTarget.getBoundingClientRect();
     app.menu = { x: r.left, y: r.bottom, title: 'Playlists', items: [
       ...app.playlists.map((p) => ({ label: p.name, run: () => app.go('playlist', { id: p.id }) })), ...(app.playlists.length ? [null] : []),
       ...app.spLists.map((l) => ({ label: `Spotify: ${l.name}`, run: () => openSpotify(l) })), ...(app.spLists.length ? [null] : []),
+      ...app.ytShown.map((l) => ({ label: `YouTube: ${l.name}`, run: () => openYt(l) })), ...(app.ytShown.length ? [null] : []),
       { label: 'New playlist', run: () => (app.ask = { title: 'New playlist', value: '', button: 'Create playlist', done: (n) => app.newPlaylist(n) }) }, { label: 'Open a playlist or song file', run: load },
     ] };
   }
@@ -34,6 +41,7 @@
     {#each app.playlists as p (p.id)}<button class="item" class:on={app.view.id === p.id} onclick={() => app.go('playlist', { id: p.id })} ondragover={(e) => e.preventDefault()}><span dir="auto">{p.name}</span><small>{p.tracks.length}</small></button>
     {:else}<p class="sub">Open an M3U, PLS or XSPF file, or make a new one.</p>{/each}
     {#if app.spLists.length}<h3 class="sp">Spotify</h3>{#each app.spLists as l (l.id)}<button class="item" onclick={() => openSpotify(l)}><span dir="auto">{busy === l.id ? 'Opening…' : l.name}</span></button>{/each}{/if}
+    {#if app.ytShown.length}<h3 class="sp">YouTube Music</h3>{#each app.ytShown as l, i (i)}<button class="item" onclick={() => openYt(l)}><span dir="auto">{busy === l.id ? 'Opening…' : l.name}</span></button>{/each}{/if}
   </div>
 </nav>
 <style>

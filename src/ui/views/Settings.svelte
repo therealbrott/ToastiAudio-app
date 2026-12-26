@@ -30,7 +30,12 @@
     app.set({ [key]: c, ...(other ? { [other]: '' } : {}) }, true).then(() => record(null));
   }
   const updateText = () => { const u = app.update; return { checking: ', checking…', latest: ', up to date', available: `. ${u.version} is available`, downloading: `. Downloading ${u.version || ''} ${u.percent || 0}%`, ready: `. ${u.version} is ready`, error: `. ${u.error}` }[u.step] || ''; };
-  let fetching = $state('');
+  let fetching = $state(''), adding = $state(false);
+  async function addYt(e) {
+    e.preventDefault(); const f = e.currentTarget.elements[0]; if (!f.value.trim()) return;
+    adding = true; const y = await app.try(() => call('ytAddLink', f.value)); adding = false;
+    if (y) { f.value = ''; app.yt = { ...app.yt, links: y.links }; app.toast(`Added ${y.links.at(-1).name}`); }
+  }
   const EXT = { sponsorblock: 'SponsorBlock' };
   async function extend(id, on) {
     fetching = id;
@@ -69,8 +74,8 @@
   <div class="page">
     {#each shown as x (x.id)}<h1>{x.label}</h1>
       {#if ['motion', 'main'].includes(x.id) && app.low}<p class="banner">Low-power mode is on, so the visualiser and heavier animations are paused. Change it under Advanced, App.</p>{/if}
-      {#each x.items.filter((i) => !['soloist', 'web'].includes(i.type) || s.spotifyPlayer === { soloist: 'solo', web: 'web' }[i.type]) as it (it.key)}
-        <div class="set" class:tall={['themes', 'eq', 'folders', 'spotify', 'soloist', 'web', 'import', 'extensions', 'remote'].includes(it.type)}>
+      {#each x.items.filter((i) => ({ soloist: s.spotifyPlayer === 'solo', web: s.spotifyPlayer === 'web', ytLinks: s.ytLists, ytAccount: s.ytSignIn })[i.type] ?? true) as it (it.key)}
+        <div class="set" class:tall={['themes', 'eq', 'folders', 'spotify', 'soloist', 'web', 'import', 'extensions', 'remote', 'ytLinks', 'ytAccount'].includes(it.type)}>
           <div class="txt"><label for="s-{it.key}">{it.label}</label>{#if it.help}<p class="sub">{it.help}</p>{/if}</div>
           <div class="ctl">
             {#if it.type === 'toggle'}<input class="lever" id="s-{it.key}" type="checkbox" role="switch" checked={s[it.key]} onchange={(e) => set(it.key, e.target.checked)} />
@@ -129,6 +134,20 @@
               {:else}<p>Paste a Client ID once, then sign in with your own Spotify account to search it and see your playlists.</p>
                 <div class="row"><input id="s-spotifyClientId" type="text" placeholder="Client ID" aria-label="Client ID" value={s.spotifyClientId} oninput={(e) => set('spotifyClientId', e.target.value.trim())} /><button class="main" disabled={!s.spotifyClientId} onclick={() => app.connectSpotify()}>Connect Spotify</button></div>{#if app.spWaiting}<p class="sub" role="status">Finish signing in in your browser.</p>{/if}
                 <details><summary>Where do I get a Client ID?</summary><p class="sub">Spotify only lets Premium accounts make one, for themselves and up to five people they add under User Management. So use your own, or ask a friend with Premium to share theirs and add you. Without either, you can still copy your playlists with a Spotify data file, below. To make one, create an app in the <button class="a" onclick={() => call('openLink', 'https://developer.spotify.com/dashboard')}>Spotify developer dashboard</button> with Web API ticked and the redirect URI <code class="copy">{app.info.redirect}</code> <button onclick={() => { navigator.clipboard.writeText(app.info.redirect); app.toast('Copied'); }}>Copy</button></p></details>{/if}
+            {:else if it.type === 'ytLinks'}
+              {#each app.yt.links as l (l.id)}<div class="folder"><span dir="auto">{l.name}</span><button aria-label="Remove {l.name}" onclick={() => app.try(async () => { const y = await call('ytDropLink', l.id); app.yt = { ...app.yt, links: y.links }; })}>Remove</button></div>{/each}
+              <form class="row" onsubmit={addYt}><input id="s-ytLinks" type="text" placeholder="https://music.youtube.com/playlist?list=…" aria-label="Playlist link" /><button class="main" disabled={adding}>{adding ? 'Adding…' : 'Add'}</button></form>
+            {:else if it.type === 'ytAccount'}
+              {#if app.yt.connected}<p>Connected. Your playlists are in the sidebar.</p><button id="s-ytAccount" onclick={async () => { await call('ytLogout'); app.yt = { ...app.yt, connected: false, lists: [] }; }}>Disconnect</button>
+              {:else}
+                <ol class="steps">
+                  <li>Make a project in <button class="a" onclick={() => call('openLink', 'https://console.cloud.google.com/apis/library/youtube.googleapis.com')}>Google Cloud</button> and turn on YouTube Data API v3 there.</li>
+                  <li>Set up the <button class="a" onclick={() => call('openLink', 'https://console.cloud.google.com/auth/overview')}>sign-in page</button> as External. Then press Publish app under <button class="a" onclick={() => call('openLink', 'https://console.cloud.google.com/auth/audience')}>Audience</button>. If you leave it in Testing, add yourself as a test user, and Google signs you out every 7 days.</li>
+                  <li>Under <button class="a" onclick={() => call('openLink', 'https://console.cloud.google.com/auth/clients')}>Clients</button>, create one of the type Desktop app and paste its two codes here. They stay on this PC, encrypted.
+                    <form class="row" onsubmit={(e) => { e.preventDefault(); const [a, b] = e.currentTarget.elements; app.connectYt(a.value, b.value); }}><input id="s-ytAccount" type="text" autocomplete="off" placeholder="Client ID" aria-label="Google client ID" /><input type="password" autocomplete="off" placeholder="Client secret" aria-label="Google client secret" /><button class="main">Sign in</button></form></li>
+                  <li>Google warns that it has not checked this app. That is normal for a key you made yourself: choose Advanced, then continue.</li>
+                </ol>{#if app.ytWaiting}<p class="sub" role="status">Finish signing in in your browser.</p>{/if}
+              {/if}
             {:else if it.type === 'remote'}
               {#if remote?.length}<div class="qr">{#each remote.slice(0, 1) as r (r.ip)}<img src={r.qr} alt="Code to scan with your phone camera" width="200" height="200" /><div><p>Scan this with your phone camera while it is on the same Wi-Fi.</p><p class="sub">Anyone with this code can control playback, so share it only with people you trust.</p><button onclick={async () => { await call('remoteReset'); remote = await call('remoteInfo'); app.toast('Old phones are disconnected. Scan the new code.'); }}>Disconnect all phones</button></div>{/each}</div>
                 {#if remote.length > 1}<p class="sub">Not connecting? This PC has more than one network. Try:</p><div class="qr">{#each remote.slice(1) as r (r.ip)}<figure><img src={r.qr} alt="Code for {r.ip}" width="130" height="130" /><figcaption class="sub">{r.ip}</figcaption></figure>{/each}</div>{/if}

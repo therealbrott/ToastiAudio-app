@@ -32,6 +32,12 @@
   const hero = $derived(v.name === 'group' && v.back === 'albums' ? v.tracks.find((t) => t.hasArt || t.artUrl) || null : null);
   let glow = $state('transparent');
   $effect(() => { const h = hero; glow = 'transparent'; if (h) accentFrom(art(h, 320), app.settings.panel, app.settings.text).then((c) => { if (h === hero) glow = c || 'transparent'; }, () => {}); });
+  const fromSpotify = $derived(['group', 'playlist', 'liked'].includes(v.name) && shown.some((t) => t.spId || t.src === 'spotify' || t.id.startsWith('find:')));
+  function mix(e) {
+    if (shown.length <= 50) return app.copyMix(shown);
+    const r = e.currentTarget.getBoundingClientRect(); // YouTube allows 50 songs a link
+    app.menu = { x: r.left, y: r.bottom, title: 'One link holds 50 songs', items: Array.from({ length: Math.ceil(shown.length / 50) }, (_, i) => ({ label: `Songs ${i * 50 + 1} to ${Math.min(shown.length, i * 50 + 50)}`, run: () => app.copyMix(shown.slice(i * 50, i * 50 + 50)) })) };
+  }
   const editable = $derived(v.name === 'playlist' && !app.query.trim());
 
   const edit = (f) => app.savePlaylists(app.playlists.map((p) => (p.id === v.id ? { ...p, ...f(p) } : p)));
@@ -96,6 +102,7 @@
               <button onclick={() => { const old = app.playlists; app.savePlaylists(old.filter((p) => p.id !== v.id)); app.go('songs'); app.toast(`Deleted ${title}`, { label: 'Undo', run: () => app.savePlaylists(old) }); }}>Delete</button>
             {:else if v.name === 'history'}<button disabled={!app.history.length} onclick={() => app.clearHistory()}>Clear history</button>
             {:else if v.name === 'group' || v.name === 'liked'}<button disabled={!shown.length} onclick={() => app.newPlaylist(title, shown)}>Save as playlist</button>{/if}
+            {#if fromSpotify}<button disabled={!!app.linking} title="Makes a link that plays these songs on YouTube Music" onclick={mix}>{app.linking ? `Finding song ${Math.min(app.linking.n + 1, app.linking.of)} of ${app.linking.of}…` : 'Copy YouTube Music link'}</button>{/if}
           </div>
         </div>
         {#if !shown.length}<p class="none">{app.query ? `Nothing matches "${app.query}".` : v.name === 'playlist' ? 'This playlist is empty. Right-click any song to add it here, or drop files on this window.' : v.name === 'liked' ? 'Press the heart next to a song and it shows up here.' : v.name === 'history' ? 'Songs you play will show up here, newest first.' : 'No songs here.'}</p>{/if}

@@ -45,6 +45,16 @@ This needs your own Premium account. Under **Settings, Advanced, Streaming**, se
 
 ToastiAudio checks for a new version when it opens and installs it when you close the app. Under **Settings, Advanced, Updates** you can make it only tell you, or turn that off. You can also turn on a slice of toast that pops up when an update is ready, counts down 5 seconds and restarts the app. You can cancel it, and pointing at it stops the count.
 
+## YouTube Music playlists
+
+Turn on **Settings, Advanced, Streaming, Show YouTube Music playlists** and paste the link of any Public or Unlisted playlist. It appears in the sidebar and is read again each time you open it. No sign-in is needed.
+
+For private playlists and your liked music, **Settings, Advanced, Experimental, Sign in to YouTube Music** connects your own account. It needs a free key that you make at Google, and the steps are shown there. ToastiAudio can only read your account, and the key stays on your PC, encrypted.
+
+## Sharing
+
+Right-click a song and choose **Copy song link**. Spotify songs give a Spotify link, and YouTube songs a YouTube Music link. Spotify playlists also have **Copy YouTube Music link**, which makes a link that plays up to 50 of their songs there, with no account needed. YouTube makes these lists temporary, so press Save on YouTube Music to keep one.
+
 ## Likes and shuffle
 
 Press the heart to like a song. If Spotify is connected, your likes and Spotify's Liked Songs stay the same. If you connected before 0.2.4, Spotify asks for your OK once more. You can turn this off under **Settings, Advanced, Streaming**.
@@ -83,6 +93,7 @@ Turn it on under **Settings, Advanced, Phone remote** and scan the code while yo
 | --- | --- | --- |
 | Spotify | If connected: your searches, and the songs you like | Settings, Advanced, Streaming |
 | YouTube Music | With smart shuffle on: the title and artist of songs it finds similar ones for | Settings, Advanced, Playback |
+| Google | Only if you sign in to YouTube Music: requests for your playlists and liked music | Off by default |
 | LRCLIB | Title, artist, album and length of the song you play | Settings, Lyrics |
 | Deezer | Title and artist of songs with no album or art | Settings, Music folders |
 | YouTube, Spotify, Radio Browser | Your searches and what you play there | Do not use them |

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, protocol, Notification, powerSaveBlocker, screen, session, shell, desktopCapturer } from 'electron';
+import { app, BrowserWindow, Menu, Tray, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, protocol, Notification, powerSaveBlocker, clipboard, screen, session, shell, desktopCapturer } from 'electron';
 import { Worker } from 'node:worker_threads';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -43,7 +43,8 @@ const found = new JsonFile(path.join(data, 'youtube-matches.json'), {});
 const memo = new JsonFile(path.join(data, 'window.json'), {});
 const played = new JsonFile(path.join(data, 'history.json'), []);
 const liked = new JsonFile(path.join(data, 'likes.json'), { list: [], drop: [] });
-const files = [played, found, memo, settings, library, lists, queue, secrets, pairing];
+const ytData = new JsonFile(path.join(data, 'youtube.json'), {});
+const files = [ytData, played, found, memo, settings, library, lists, queue, secrets, pairing];
 const S = () => settings.data;
 initSafe(() => [...S().folders, ...(memo.data.shares || [])]);
 const trust = (paths) => { const add = paths.map(shareOf).filter((s) => s && !memo.data.shares?.includes(s)); if (add.length) memo.set({ ...memo.data, shares: [...(memo.data.shares || []), ...new Set(add)] }); return paths; };
@@ -118,6 +119,8 @@ const syncPlayer = () => {
   p === 'solo' ? soloist.startSoloist().catch(() => {}) : soloist.stopSoloist();
   p === 'web' ? web.startWeb().catch(() => {}) : web.stopWeb();
 };
+let account; // loaded on first use
+const yta = () => (account ||= import('./ytaccount.js').then((m) => { m.initAccount(ytData, () => send('ytOut'), app.isPackaged ? '' : process.env.TOASTI_GOOGLE); return m; }));
 const inside = (r) => { if (S().spotifyPlayer !== 'here') return r; youtube.warm(); return { ...r, tracks: swap(r.tracks) }; };
 
 async function link(url) {
@@ -355,6 +358,23 @@ const calls = {
     if (hit) { found.data[t.id] = hit.ref; found.save(); }
     return hit?.ref || null;
   },
+  copy: (s) => clipboard.writeText(String(s).slice(0, 4000)),
+  // One YouTube Music link for up to 50 songs. YouTube makes the list itself, so nobody has to sign in.
+  ytMix: async (tracks) => {
+    const ids = new Set(), all = tracks.slice(0, 50); let wrong = null, missing = 0;
+    for (const [n, t] of all.entries()) {
+      send('linking', { n, of: all.length });
+      const w = t.src === 'yt' ? t : importer.build([{ name: 'x', songs: [t] }], [], found.data).lists[0].tracks[0];
+      let ref = w.ref || found.data[w.id];
+      if (!ref && !wrong) { try { ref = await calls.ytFind(w); } catch (e) { wrong = e; } await new Promise((r) => setTimeout(r, 700)); } // slowly, or YouTube blocks searches for a while
+      if (/^[\w-]{11}$/.test(ref || '')) ids.add(ref); else missing++;
+    }
+    if (!ids.size) throw new Error(wrong ? 'YouTube is not answering searches right now. Try again later' : 'None of these songs are on YouTube Music');
+    const r = await fetch('https://www.youtube.com/watch_videos?video_ids=' + [...ids].join(','), { redirect: 'manual' });
+    const list = /[?&]list=([\w-]+)/.exec(r.headers.get('location') || '')?.[1];
+    if (!list) throw new Error('YouTube did not make a link. Try again later');
+    return { url: `https://music.youtube.com/watch?v=${[...ids][0]}&list=${list}`, missing };
+  },
   checkUpdate: () => updates.check(true), getUpdate: () => updates.download(), installUpdate: () => {
     if (updates.updateState().step !== 'ready') return;
     memo.set({ ...memo.data, back: { at: Date.now(), playing: isPlaying, tray: !win.isVisible() } });
@@ -383,6 +403,9 @@ const calls = {
   openLink: (u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); },
   link, radio,
   ytSearch: (q, kind) => youtube.search(q, kind),
+  ytNow: async () => (await yta()).now(), ytLists: async () => (await yta()).lists(), ytList: async (id) => (await yta()).open(String(id)),
+  ytLogin: async (id, secret) => (await yta()).login(id, secret), ytLogout: async () => (await yta()).logout(),
+  ytAddLink: async (url) => { const a = await yta(); await a.addLink(url); return a.now(); }, ytDropLink: async (id) => { const a = await yta(); a.dropLink(id); return a.now(); },
   spLogin: async () => { const r = await spotify.login(); likes.sync(); return r; }, spLogout: () => spotify.logout(), spSearch: async (q) => inside(await spotify.search(q)), spSwap: (t) => swap([t])[0], spLists: () => spotify.playlists(),
   spList: async (id) => inside(await spotify.playlist(id)), spPlay: (r, ms) => sp().play(r, ms), spPause: () => sp().pause(), spResume: () => sp().resume(),
   soloKey: (k) => soloist.setKey(String(k).trim()), soloStart: () => soloist.startSoloist(), webOpen: () => web.openWindow(), webStart: () => web.startWeb(),

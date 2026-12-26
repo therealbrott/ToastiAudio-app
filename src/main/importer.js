@@ -64,11 +64,12 @@ export function build(lists, library, refs, covers = false) {
   const out = lists.map((l) => {
     const seen = new Set(), had = new Set();
     const tracks = l.songs.map((s) => {
+      const from = s.src === 'spotify' && s.ref ? { spId: s.ref } : {}; // so its Spotify link can still be copied
       const full = exact(s.title), hit = mine.get(full)?.find((t) => sameArtist(t.artist, s.artist)) || mine.get('~' + clean(s.title))?.find((t) => sameArtist(t.artist, s.artist) && t.duration && s.duration && Math.abs(t.duration - s.duration) <= SAME);
-      if (hit) return hit;
+      if (hit) return { ...hit, ...from };
       let id = 'find:' + hash(full + '|' + clean(s.artist)); if (seen.has(id) && s.ref) id += ':' + s.ref; // the same song from another album
       seen.add(id); const ref = refs[id];
-      return { id, src: 'yt', ref: ref || '', title: s.title, artist: s.artist, album: s.album || '', duration: s.duration || 0, ...(covers && s.cover ? { cover: s.cover, coverBig: s.coverBig } : ref ? { cover: `https://i.ytimg.com/vi/${ref}/mqdefault.jpg`, coverBig: `https://i.ytimg.com/vi/${ref}/hqdefault.jpg` } : {}) };
+      return { id, src: 'yt', ...from, ref: ref || '', title: s.title, artist: s.artist, album: s.album || '', duration: s.duration || 0, ...(covers && s.cover ? { cover: s.cover, coverBig: s.coverBig } : ref ? { cover: `https://i.ytimg.com/vi/${ref}/mqdefault.jpg`, coverBig: `https://i.ytimg.com/vi/${ref}/hqdefault.jpg` } : {}) };
     }).filter((t) => !had.has(t.id) && had.add(t.id));
     for (const t of tracks) t.src === 'local' ? local++ : online++;
     return { id: 'plsp' + hash(l.key || l.name), name: l.name, tracks };
