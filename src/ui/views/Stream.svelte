@@ -29,6 +29,7 @@
     url = '';
   }
   async function openList(l) { busy = true; const g = await app.try(() => call('spList', l.id), tr('Could not open that playlist')); busy = false; if (g) app.go('group', { title: g.name, back: 'stream', tracks: g.tracks }); }
+  if (app.view.q) { tab = 'yt'; text.yt = app.view.q; search(); } // sent here by a search that found nothing
   $effect(() => { if (tab === 'spotify' && app.settings.spotifyPlayer === 'here') call('ytWarm'); });
   $effect(() => { if (tab === 'radio' && !results.radio) search(); });
 </script>

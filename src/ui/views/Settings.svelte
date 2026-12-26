@@ -3,14 +3,15 @@
   import { app } from '../lib/app.svelte.js';
   import { player } from '../lib/player.svelte.js';
   import { APP_KEYS, DEFAULTS, EQ_BANDS, EQ_PRESETS, GLOBAL_KEYS, MAIN, SECTIONS, THEMES, goodCombo } from '../../shared/settings.js';
-  import { call, comboOf, showCombo } from '../lib/util.js';
+  import { call, comboOf, finder, showCombo } from '../lib/util.js';
   import FindMusic from '../parts/FindMusic.svelte';
   let section = $state(app.view.section || 'main'), q = $state(''), fonts = $state([]), outputs = $state([]), remote = $state.raw(null), left = $state('');
   const s = $derived(app.settings);
   const shown = $derived.by(() => {
     const w = q.trim().toLowerCase();
     if (!w) return section === 'main' ? [MAIN] : SECTIONS.filter((x) => x.id === section);
-    return SECTIONS.map((x) => ({ ...x, items: x.items.filter((i) => `${x.label} ${i.label} ${i.help || ''} ${tr(x.label)} ${tr(i.label)} ${tr(i.help || '')}`.toLowerCase().includes(w)) })).filter((x) => x.items.length);
+    const f = finder(w);
+    return SECTIONS.map((x) => ({ ...x, items: x.items.filter((i) => f(`${x.label} ${i.label} ${i.help || ''} ${tr(x.label)} ${tr(i.label)} ${tr(i.help || '')}`)) })).filter((x) => x.items.length);
   });
   const set = (k, v) => app.set({ [k]: v });
   const show = (it) => (it.key === 'balance' ? (s.balance === 0 ? tr('Centre') : `${Math.round(Math.abs(s.balance) * 100)}% ${s.balance < 0 ? tr('left') : tr('right')}`) : `${it.step < 1 ? +s[it.key].toFixed(2) : s[it.key]}${tr(it.unit)}`.replace(/^-/, lang.rtl ? '\u200e-' : '-'));

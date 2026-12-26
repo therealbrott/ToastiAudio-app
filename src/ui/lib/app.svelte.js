@@ -1,3 +1,4 @@
+import { artistKeys, artistsOf } from '../../shared/artists.js';
 import { lang, speak, tr } from './i18n.svelte.js';
 import { untrack } from 'svelte';
 import { DEFAULTS, THEMES } from '../../shared/settings.js';
@@ -49,6 +50,26 @@ class App {
   }
   nextMini() { const m = ['app', 'card', 'bar']; return this.setMini(m[(m.indexOf(this.mini) + 1) % 3]); }
 
+  // An artist's page: the songs on this PC, or what YouTube Music and Spotify have.
+  openArtist(name, names = [name]) {
+    const keys = artistKeys([...new Set([...names, ...this.tracks.flatMap((t) => artistsOf(t.artist))])], this.settings.joinArtists), want = new Set(names.map((n) => keys.get(n)));
+    const mine = this.tracks.filter((t) => names.includes(t.artist) || artistsOf(t.artist).some((a) => want.has(keys.get(a)))).sort(sorters.artist), all = [...new Set([name, ...names, ...[...keys].filter(([, k]) => want.has(k)).map(([n]) => n)])];
+    this.go('group', { title: name, back: ['songs', 'liked', 'history', 'stream', 'albums'].includes(this.view.name) ? this.view.name : 'artists', artist: all, tracks: mine, got: { mine } });
+    this.view.from = 'mine'; if (!mine.length) this.artistFrom('yt');
+  }
+  async artistFrom(from) {
+    const v = this.view, show = (tracks, busy = false) => { this.view = { ...v, from, tracks, busy }; };
+    if (v.got[from]) return show(v.got[from]);
+    show([], true); const now = this.view;
+    const get = async (s) => (v.got[s] ||= await call('artistSongs', s, $state.snapshot(v.artist)));
+    const got = await this.try(async () => {
+      if (from !== 'both') return get(from);
+      const [a, b] = await Promise.allSettled([get('yt'), get('spotify')]); if (a.reason && b.reason) throw a.reason;
+      const seen = new Set(); return [...(a.value || []), ...(b.value || [])].filter((t) => !seen.has(songKey(t)) && seen.add(songKey(t)));
+    }, tr('Could not get the songs'));
+    if (got) v.got[from] = got;
+    if (this.view === now) show(got || []);
+  }
   go(name, extra = {}) { this.peek = false; this.view = { name, ...extra }; if (name !== 'songs') this.query = ''; if (name === 'liked') call('lookLikes'); }
   toast(text, action) {
     text = tr(text);

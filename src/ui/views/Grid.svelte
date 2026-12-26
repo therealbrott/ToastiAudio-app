@@ -1,26 +1,29 @@
 <script>
-  import { tr } from '../lib/i18n.svelte.js';
+  import { lang, tr } from '../lib/i18n.svelte.js';
   import { app, sorters } from '../lib/app.svelte.js';
   import { player } from '../lib/player.svelte.js';
-  import { collator, many } from '../lib/util.js';
+  import { collator, many, search } from '../lib/util.js';
+  import { artistKeys } from '../../shared/artists.js';
   import Cover from '../parts/Cover.svelte';
   let { kind } = $props();
   const albums = $derived(kind === 'albums');
   const groups = $derived.by(() => {
-    const m = new Map();
+    const m = new Map(), lead = (t) => (t.albumArtist || t.artist).split(/,| feat| & /i)[0], who = artistKeys(new Set(app.tracks.map((t) => (albums ? lead(t) : t.artist))), app.settings.joinArtists);
     for (const t of app.tracks) {
       const name = albums ? t.album : t.artist;
       if (!name) continue;
-      const key = albums ? name.toLowerCase() + '\n' + (t.albumArtist || t.artist).toLowerCase().split(/,| feat| & /)[0] : name.toLowerCase();
-      if (!m.has(key)) m.set(key, { key, name, by: t.albumArtist || t.artist, tracks: [] });
-      const g = m.get(key); g.tracks.push(t);
+      const key = albums ? name.toLowerCase() + '\n' + who.get(lead(t)) : who.get(name);
+      if (!m.has(key)) m.set(key, { key, name, by: t.albumArtist || t.artist, tracks: [], names: new Map() });
+      const g = m.get(key); g.tracks.push(t); g.names.set(name, (g.names.get(name) || 0) + 1);
       if (albums && !t.albumArtist && g.by !== t.artist) g.by = tr('Various artists');
     }
+    // The spelling most songs use, then the one in the app's language.
+    if (!albums) for (const g of m.values()) if (g.names.size > 1) g.name = [...g.names].sort((a, b) => b[1] - a[1] || (/[\u0621-\u064a]/.test(b[0]) - /[\u0621-\u064a]/.test(a[0])) * (lang.rtl ? 1 : -1))[0][0];
     return [...m.values()].sort((a, b) => collator.compare(a.name, b.name));
   });
-  const shown = $derived.by(() => { const q = app.query.trim().toLowerCase(); return q ? groups.filter((g) => `${g.name} ${g.by}`.toLowerCase().includes(q)) : groups; });
+  const shown = $derived.by(() => { if (!app.query.trim()) return groups; return search(groups, app.query, (g) => `${[...g.names.keys()].join(' ')} ${g.by}`); });
   let limit = $state(80);
-  const open = (g) => app.go('group', { title: g.name, back: kind, by: albums ? g.by : '', year: albums ? g.tracks.find((t) => t.year)?.year : 0, tracks: [...g.tracks].sort(sorters[albums ? 'album' : 'artist']) });
+  const open = (g) => (!albums ? app.openArtist(g.name, [...g.names.keys()]) : app.go('group', { title: g.name, back: kind, by: albums ? g.by : '', year: albums ? g.tracks.find((t) => t.year)?.year : 0, tracks: [...g.tracks].sort(sorters[albums ? 'album' : 'artist']) }));
 </script>
 <div class="page" onscroll={(e) => { const b = e.currentTarget; if (b.scrollTop + b.clientHeight > b.scrollHeight - 700 && limit < shown.length) limit += 80; }}>
   <h1>{albums ? tr('Albums') : tr('Artists')}</h1><p class="sub">{many(shown.length, albums ? 'album' : 'artist')}</p>
@@ -31,7 +34,7 @@
       </button>
     {/each}
   </div>
-  {#if !shown.length}<p class="sub">{app.query ? tr('Nothing matches "{0}".', app.query) : albums ? tr('Songs with an album in their tags show up here.') : tr('Songs with an artist in their tags show up here.')}</p>{/if}
+  {#if !shown.length}<p class="sub">{app.query ? tr('Nothing matches "{0}".', app.query) : albums ? tr('Songs with an album in their tags show up here.') : tr('Songs with an artist in their tags show up here.')}</p>{#if app.query.trim()}<button onclick={() => app.go('stream', { q: app.query.trim() })}>{tr('Search YouTube Music')}</button>{/if}{/if}
 </div>
 <style>
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 18px; margin-top: 18px; }

@@ -14,7 +14,7 @@ Then choose **Find music on this PC**, or drop files on the window.
 | --- | --- | --- |
 | Your files | MP3, FLAC, WAV, M4A, AAC, OGG, Opus and WebM play directly. WMA, AIFF, ALAC, APE, WavPack, TTA, DSD, AC3, DTS, AU, tracker modules (IT, XM, S3M, MOD, MO3) and game music (NSF, SPC, VGM) are converted once, then reused. | Nothing |
 | YouTube Music | YouTube's own embedded player. A **Music / Video** switch above the cover hides or shows the video, and YouTube may show ads. | Internet |
-| Spotify | Search and playlists come from Spotify. ToastiAudio plays your own file or the YouTube Music version, so the Spotify app stays closed. You can also use Spotify's web player, which works with a free account, or Spotify's own player or app with Premium. A song Spotify cannot play comes from YouTube Music instead. | The setup below |
+| Spotify | Search and playlists come from Spotify. ToastiAudio plays your own file or the YouTube Music version, so the Spotify app stays closed. You can also use Spotify's web player, which works with a free account, or Spotify's own player or app with Premium. A song Spotify cannot play comes from YouTube Music instead. A song YouTube Music does not have plays from Spotify's web player: sign in to it once when ToastiAudio asks, and a free account is enough. | The setup below |
 | Radio | Station search, or paste a stream link. | Internet |
 
 Playlists: open M3U, M3U8, PLS, XSPF and CUE files, or paste a YouTube or Spotify playlist link. Save any playlist as M3U8. A CUE file opens the audio it points to but does not split it into tracks. MIDI files are not supported.
@@ -82,6 +82,14 @@ Auto captions are under **Settings, Advanced, Experimental** and are off by defa
 ## Arabic / العربية
 
 Choose **العربية** under **Settings, Main settings, Language / اللغة**. The whole app switches at once and reads from right to left, and so do the tray menu and the phone remote. Your music keeps playing.
+
+## Search and artists
+
+Search forgives spelling. In Arabic, أ إ آ ا count as the same letter, and so do ة and ه, and ى and ي. عمرو دياب finds Amr Diab, and 3amr diab finds عمرو دياب. If nothing fits, it tries swapped letters, typos, missing spaces and a keyboard left in the other language, and offers to search YouTube Music.
+
+Spotify songs are matched to YouTube Music and to your own files even when one title is in Arabic and the other in English letters, such as أزمة مجتمع and Azmet Mogtama3. The artist and the length have to fit too.
+
+The Artists page shows an artist once, even when your files spell the name in different ways. Open one, or right-click any song and choose **Songs by**, to see their songs on this PC, on YouTube Music, or on Spotify if it is connected. You can turn the joining off under **Settings, Advanced, Music folders**.
 
 ## Older PCs
 

@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import { plain } from '../shared/mix.js';
 import { words } from '../shared/words.js';
+import { artistKeys, bones } from '../shared/artists.js';
+import { alike, fold } from '../shared/search.js';
 
 // Copies playlists out of Spotify, from the connected account or from the file Spotify sends when you ask for your data.
 const SAME = 3; // seconds
@@ -13,6 +15,19 @@ const clean = (s) => words(String(s || '').replace(/ - [^-]*\b(remaster(ed)?|ver
 const exact = (s) => plain(String(s || '').replace(/ - [^-]*\b(remaster(ed)?|mono|stereo)\b.*$/i, '').replace(/[([][^)\]]*\bremaster(ed)?\b[^)\]]*[)\]]/i, ''));
 const names = (s) => String(s || '').split(/,|&|;|\bfeat\b|\band\b|\bx\b/i).map(clean).filter(Boolean);
 const sameArtist = (a, b) => { const x = names(a), y = names(b); return x.some((p) => y.some((q) => p === q || (p.length > 3 && q.length > 3 && (p.includes(q) || q.includes(p))))); };
+const known = (a, b) => sameArtist(a, b) || names(a).some((p) => names(b).some((q) => { const k = artistKeys([p, q]); return k.get(p) === k.get(q); }));
+// Video titles often hold the artist and both alphabets: Mohamed Mounir - Ezay | محمد منير - إزاي.
+const parts = (s) => [s, ...String(s || '').split(/\s[-–—l]\s|[|/]|\.{2,}/)].map(clean).filter(Boolean);
+const ARABIC = /[\u0621-\u064a]/;
+// Your files by the sound of their titles, for songs named in Arabic in one place and in Latin letters in the other.
+const sounds = new WeakMap(), sound = (s) => { const w = clean(s).replace(/([a-z])\1+/g, '$1').replace(/(^|\s)(el|al)\s/g, '$1').split(' ').map((x) => fold(x).replace(/^ال(?=.{3})/, '')); return [w.join(' '), w.map((x) => x.replace(/(..)ه$/, '$1ت')).join(' ')].map(bones).filter((b) => b.length > 2); };
+function bySound(library, s) {
+  if (!s.duration) return;
+  let m = sounds.get(library);
+  if (m?.size0 !== library.length) { m = new Map(); m.size0 = library.length; for (const t of library) for (const b of new Set(sound(t.title))) m.has(b) ? m.get(b).push(t) : m.set(b, [t]); sounds.set(library, m); }
+  const ar = ARABIC.test(s.title);
+  return sound(s.title).flatMap((b) => m.get(b) || []).find((t) => t.duration && ARABIC.test(t.title) !== ar && Math.abs(t.duration - s.duration) <= SAME && known(t.artist, s.artist) && usual(s, t) && alike(clean(s.title), clean(t.title)));
+}
 
 export function unzip(buf, want = /\.json$/i) {
   let end = buf.length - 22;
@@ -65,7 +80,7 @@ export function build(lists, library, refs, covers = false) {
     const seen = new Set(), had = new Set();
     const tracks = l.songs.map((s) => {
       const from = s.src === 'spotify' && s.ref ? { spId: s.ref } : {}; // so its Spotify link can still be copied
-      const full = exact(s.title), hit = mine.get(full)?.find((t) => sameArtist(t.artist, s.artist)) || mine.get('~' + clean(s.title))?.find((t) => sameArtist(t.artist, s.artist) && t.duration && s.duration && Math.abs(t.duration - s.duration) <= SAME);
+      const full = exact(s.title), hit = mine.get(full)?.find((t) => sameArtist(t.artist, s.artist)) || mine.get('~' + clean(s.title))?.find((t) => sameArtist(t.artist, s.artist) && t.duration && s.duration && Math.abs(t.duration - s.duration) <= SAME) || bySound(library, s);
       if (hit) return { ...hit, ...from };
       let id = 'find:' + hash(full + '|' + clean(s.artist)); if (seen.has(id) && s.ref) id += ':' + s.ref; // the same song from another album
       seen.add(id); const ref = refs[id];
@@ -77,16 +92,23 @@ export function build(lists, library, refs, covers = false) {
   return { lists: out, local, online };
 }
 
-const ODD = /\b(live|remix|cover|karaoke|instrumental|slowed|sped|nightcore|8d|reaction|tutorial|teaser|trailer|preview)\b/i;
+const ODD = /\b(live|remix|cover|karaoke|instrumental|slowed|sped|nightcore|8d|reaction|tutorial|teaser|trailer|preview)\b|ريمكس|ريميكس|لايف|حفل|كاريوكي|كفر|بطيء/i;
+const usual = (want, x) => ODD.test(want.title) || !ODD.test(x.title);
 // The right length matters most: YouTube Music also has short clips under the same name and artist.
 export function choose(want, found, last = true) {
   const title = clean(want.title), who = names(want.artist).filter((n) => n.length > 3), d = want.duration;
   const ok = found.filter((x) => { const t = clean(x.title); return t && title && (t === title || t.includes(title) || title.includes(t)); });
-  const off = (x) => (d && x.duration ? Math.abs(x.duration - d) : 0), usual = (x) => ODD.test(want.title) || !ODD.test(x.title);
+  const off = (x) => (d && x.duration ? Math.abs(x.duration - d) : 0), fits = (x) => usual(want, x);
   const closest = (l) => l.sort((a, b) => off(a) - off(b)), theirs = closest(ok.filter((x) => sameArtist(x.artist, want.artist)));
-  const best = theirs.find((x) => usual(x) && off(x) <= SAME);
-  if (best || !last) return best || null;
+  const best = theirs.find((x) => fits(x) && off(x) <= SAME);
+  if (best) return best;
+  // The same song spelled another way or in the other alphabet. The artist and the length must both fit.
+  const long = d ? closest(found.filter((x) => x.duration && usual(want, x) && off(x) <= SAME)) : [], named = parts(want.title);
+  const near = long.find((x) => { const p = parts(x.title); return (known(x.artist, want.artist) || p.some((y) => known(y, want.artist))) && p.some((y) => named.some((n) => alike(n, y))); });
+  if (near || !last) return near || null;
+  // A title in the other language altogether: only from the first results, by the same artist, the same length to the second, and the only one.
+  const translated = () => { const l = found.slice(0, 5).filter((x) => d && x.duration && off(x) <= 1 && fits(x) && ARABIC.test(x.title) !== ARABIC.test(want.title) && known(x.artist, want.artist)); return l.length === 1 ? l[0] : null; };
   // Then someone else's upload that names the artist, and only then the closest length there is.
-  const others = closest(ok.filter((x) => d && x.duration && usual(x) && who.some((n) => clean(x.title).includes(n))));
-  return others.find((x) => off(x) <= SAME) || theirs.find((x) => usual(x) && off(x) < d * 0.15) || others.find((x) => off(x) < 12) || theirs[0] || null;
+  const others = closest(ok.filter((x) => d && x.duration && fits(x) && who.some((n) => clean(x.title).includes(n))));
+  return others.find((x) => off(x) <= SAME) || theirs.find((x) => fits(x) && off(x) < d * 0.15) || others.find((x) => off(x) < 12) || theirs[0] || translated() || null;
 }

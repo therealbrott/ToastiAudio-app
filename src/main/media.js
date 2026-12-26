@@ -15,11 +15,11 @@ const input = (file) => ['-format_whitelist', FORMATS, '-protocol_whitelist', 'f
 
 const FFMPEG = ffmpegStatic.replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
 const hash = (s) => createHash('sha1').update(s).digest('hex');
-let cacheDir, getLimitMB, artUrl;
+let cacheDir, getLimitMB, trackOf;
 const jobs = new Map();
 
-export function initMedia(dir, limitMB, findArt) {
-  cacheDir = dir; getLimitMB = limitMB; artUrl = findArt;
+export function initMedia(dir, limitMB, findTrack) {
+  cacheDir = dir; getLimitMB = limitMB; trackOf = findTrack;
   fs.mkdirSync(path.join(dir, 'audio'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'covers'), { recursive: true });
 }
@@ -87,8 +87,9 @@ async function serve(file, type, req) {
 
 const FOLDER_ART = ['cover', 'folder', 'front', 'album', 'albumart'];
 async function rawCover(file) {
-  const u = artUrl(file);
-  if (u) try { const r = await net.fetch(u, { signal: AbortSignal.timeout(10000) }); if (r.ok) return Buffer.from(await r.arrayBuffer()); } catch {}
+  const t = trackOf(file);
+  if (t?.artUrl) try { const r = await net.fetch(t.artUrl, { signal: AbortSignal.timeout(10000) }); if (r.ok) return Buffer.from(await r.arrayBuffer()); } catch { if (!t.hasArt) throw new Error('offline'); }
+  if (t && !t.hasArt) return null; // whatever is in the file or folder is not this song's picture
   try {
     const { parseFile, selectCover } = await import('music-metadata');
     const pic = selectCover((await parseFile(file, { duration: false })).common.picture);
@@ -101,7 +102,7 @@ async function rawCover(file) {
   } catch {}
   return null;
 }
-export const forgetArt = (file) => Promise.all([96, 320, 512, 640].map((s) => fsp.rm(path.join(cacheDir, 'covers', `${hash(file)}-${s}.none`), { force: true })));
+export const forgetArt = (file) => Promise.all([96, 320, 512, 640].flatMap((s) => ['none', 'jpg'].map((e) => fsp.rm(path.join(cacheDir, 'covers', `${hash(file)}-${s}.${e}`), { force: true }))));
 
 let active = 0; const waiting = [];
 async function limited(fn) {
@@ -117,7 +118,7 @@ export async function cover(file, size) {
   if (fs.existsSync(base + '.jpg')) return base + '.jpg';
   if (fs.existsSync(base + '.none')) return null;
   return limited(async () => {
-    const raw = await rawCover(file);
+    let raw; try { raw = await rawCover(file); } catch { return null; } // no internet: ask again next time
     let img = raw && nativeImage.createFromBuffer(raw);
     if (!img || img.isEmpty()) { await fsp.writeFile(base + '.none', ''); return null; }
     const { width, height } = img.getSize();

@@ -31,7 +31,7 @@ class Player {
   frame = null;
   spBad = 0;
   #nope = new Set(); #sized = new Set(); #mixing = 0;
-  #run = 0; #poll = null; #mark = { time: 0, at: 0 }; #failed = 0; #yt = { tries: [] }; #sleep;
+  #run = 0; #poll = null; #mark = { time: 0, at: 0 }; #failed = 0; #yt = { tries: [] }; #asked = null; #sleep;
 
   get track() { return this.queue[this.index] || null; }
   get kind() { const s = this.track?.src; return s === 'yt' || s === 'spotify' ? s : s ? 'engine' : null; }
@@ -74,11 +74,22 @@ class Player {
       $effect(() => { const v = app.settings.muted ? 0 : app.settings.volume, k = this.kind; if (k === 'yt') this.#toYt({ cmd: 'volume', v: v * 100 }); if (k === 'spotify') { clearTimeout(this.vt); this.vt = setTimeout(() => call('spVolume', v), 250); } });
       $effect(() => { app.settings.spotifyPlayer; this.spBad = 0; });
       $effect(() => { if (app.web.step === 'ready' || app.solo.step === 'ready') this.spBad = 0; });
+      // While the last song plays, the similar ones that follow are already in the queue to see and change.
+      $effect(() => {
+        const s = app.settings, on = s.similar && s.repeat === 'off', t = this.track, last = !!t && this.index === this.queue.length - 1, go = on && last && this.playing;
+        clearTimeout(this.mt);
+        untrack(() => {
+          if (!on && this.queue.some((x, i) => i > this.index && x.more)) this.queue = this.queue.filter((x, i) => i <= this.index || !x.more);
+          if (go && !t.live && this.#asked !== t) this.mt = setTimeout(() => this.#ahead(t), 1500);
+        });
+      });
+      // YouTube's sound does not pass through the engine, so Windows does the balance for it.
+      $effect(() => { const yt = this.kind === 'yt', b = yt ? app.settings.balance : 0; this.track; clearTimeout(this.lt); if (b === (this.leaned ??= app.info.lean || 0) || !this.playing || this.loading) return; this.lt = setTimeout(() => this.#lean(b), 200); });
       $effect(() => { const v = app.settings.speed; if (this.kind === 'yt') this.#toYt({ cmd: 'rate', v }); });
       $effect(() => { const want = app.settings.loopback && app.settings.visualizer !== 'off' && fits(app.settings.vizFor, this.track) && !app.low && this.playing && (this.kind === 'yt' || this.kind === 'spotify'); engine.listen(want).catch(() => {}); });
       $effect(() => {
         // The Spotify app shows its own songs to Windows. Its hidden players leave that to ToastiAudio.
-        const t = this.track, on = this.playing, solo = ['solo', 'web'].includes(app.settings.spotifyPlayer);
+        const t = this.track, on = this.playing, solo = ['solo', 'web'].includes(app.settings.spotifyPlayer) || !!t?.instead;
         call('playing', on, t ? [t.title, t.artist].filter(Boolean).join(tr(' by ')) : '', t && { id: t.id, title: t.title, artist: t.artist, album: t.album, path: t.path });
         ms.playbackState = on ? 'playing' : 'paused';
         if (!t) { ms.metadata = null; this.carded = ''; } else if (this.kind !== 'spotify' || solo) this.#card(t);
@@ -131,7 +142,8 @@ class Player {
     this.#open();
   }
   playNext(tracks) { if (this.index < 0) return this.play(tracks); const q = this.queue.slice(); q.splice(this.index + 1, 0, ...tracks); this.queue = q; if (this.original) this.original = [...this.original, ...tracks]; }
-  add(tracks) { if (this.index < 0) return this.play(tracks); this.queue = [...this.queue, ...tracks]; if (this.original) this.original = [...this.original, ...tracks]; }
+  // Songs you add go before the similar ones that were only lined up to keep the music going.
+  add(tracks) { if (this.index < 0) return this.play(tracks); const k = this.queue.findIndex((t, i) => i > this.index && t.more), at = k < 0 ? this.queue.length : k; this.queue = [...this.queue.slice(0, at), ...tracks, ...this.queue.slice(at)]; if (this.original) this.original = [...this.original, ...tracks]; }
   jump(i) { if (i >= 0 && i < this.queue.length) { this.index = i; this.#open(); } }
   remove(i) {
     const q = this.queue.slice(); q.splice(i, 1);
@@ -214,13 +226,21 @@ class Player {
     if (i < 0) { if (auto && app.settings.similar && this.track && !this.track.live) return this.#more(); if (auto) { this.#halt(); this.playing = false; this.#setMark(0); this.cold = true; } return; }
     this.index = i; this.#open({ overlap });
   }
+  async #ahead(t) {
+    this.#asked = t;
+    const l = await call('similar', $state.snapshot(t)).catch(() => []), s = app.settings;
+    if (this.track?.id !== t.id || this.index !== this.queue.length - 1 || !s.similar || s.repeat !== 'off') return false;
+    const had = new Set(this.queue.map(songKey)), fresh = l.filter((x) => !had.has(songKey(x)) && had.add(songKey(x))).map((x) => ({ ...x, more: true }));
+    if (!fresh.length) return false;
+    this.queue = [...this.queue, ...fresh]; if (this.original) this.original = [...this.original, ...fresh];
+    return true;
+  }
   async #more() {
     const t = this.track, run = this.#run;
     this.loading = true;
-    const l = await call('similar', $state.snapshot(t)).catch(() => []);
+    const got = await this.#ahead(t);
     if (run !== this.#run) return;
-    const had = new Set(this.queue.map((x) => x.id)), fresh = l.filter((x) => !had.has(x.id));
-    if (fresh.length) { this.queue = [...this.queue, ...fresh]; this.index++; return this.#open(); }
+    if (got) { this.index++; return this.#open(); }
     this.#halt(); this.playing = this.loading = false; this.#setMark(0); this.cold = true;
   }
   prev() { if (app.settings.prevRestarts && this.now() > 3 || this.index <= 0) return this.seek(0); this.index--; this.#open(); }
@@ -235,7 +255,7 @@ class Player {
     let t = this.track;
     const run = ++this.#run;
     if (!t) return;
-    if (t.src === 'spotify' && (app.settings.spotifyPlayer === 'here' || Date.now() < this.spBad)) {
+    if (t.src === 'spotify' && !t.instead && (app.settings.spotifyPlayer === 'here' || Date.now() < this.spBad)) {
       const swapped = await call('spSwap', $state.snapshot(t)).catch(() => null);
       if (run !== this.#run) return;
       if (swapped) { const q = this.queue.slice(); q[this.index] = t = swapped; this.queue = q; }
@@ -253,24 +273,43 @@ class Player {
           engine.stop(); if (this.ytUsed) this.#toYt({ cmd: 'stop' });
           const ref = await call('ytFind', { id: t.id, title: t.title, artist: t.artist, duration: t.duration });
           if (run !== this.#run) return;
-          if (!ref) return this.#fail(t, 'was not found on YouTube Music');
+          if (!ref) return this.#instead(t, at, 'was not found on YouTube Music');
           t.ref = ref; t.cover = `https://i.ytimg.com/vi/${ref}/mqdefault.jpg`; t.coverBig = `https://i.ytimg.com/vi/${ref}/hqdefault.jpg`; app.found(t);
           if (!this.playing) { this.cold = true; this.loading = false; return; }
           this.queue = this.queue.slice();
         }
         this.ytUsed = true; if (!app.settings.showPanel) app.set({ showPanel: true }); this.#yt = { tries: [t.ref] }; this.#toYt({ cmd: 'load', id: t.ref, at, play: true }); this.#toYt({ cmd: 'volume', v: app.settings.muted ? 0 : app.settings.volume * 100 }); }
-      else { await call('spPlay', t.ref, at * 1000); if (run !== this.#run) return; this.spLive = true; this.loading = false; this.#failed = 0; this.#setMark(at); this.#watchSpotify(run); }
+      else { await call('spPlay', t.ref, at * 1000, !!t.instead); if (run !== this.#run) return; this.spLive = true; this.loading = false; this.#failed = 0; this.#setMark(at); this.#watchSpotify(run); }
       // Looks up the next copied song early, so it starts without a wait.
       const n = this.queue[this.#after()];
       if (n?.src === 'yt' && !n.ref) call('ytFind', { id: n.id, title: n.title, artist: n.artist, duration: n.duration }).catch(() => {});
     } catch (e) { if (run === this.#run) { if (kind === 'spotify') {
+      if (t.instead) return this.#noSpotify(t, e.message);
       // Songs never just stop here: YouTube Music or your own file takes over, for ten minutes before Spotify is tried again.
       if (Date.now() >= this.spBad) { this.spBad = Date.now() + 6e5; app.toast(tr('{0}. Playing from YouTube Music instead.', tr(e.message))); return this.#open({ at }); }
       app.toast(e.message); this.playing = this.loading = false; this.cold = true; } else this.#fail(t, 'could not be played'); } }
   }
+  // YouTube Music does not have it, so Spotify plays it when an account is connected.
+  async #instead(t, at, why) {
+    const run = this.#run, s = app.spotify ? await call('spInstead', $state.snapshot(t)).catch(() => null) : null;
+    if (run !== this.#run) return;
+    if (!s) return this.#fail(t, why);
+    const q = this.queue.slice(); q[this.index] = { ...t, ...s, src: 'spotify', instead: true }; this.queue = q;
+    if (this.playing) return this.#open({ at });
+    this.cold = true; this.loading = false;
+  }
+  #noSpotify(t, why) {
+    if (!/^Sign in to Spotify's web/.test(why)) return this.#fail(t, 'is not on YouTube Music, and Spotify could not play it');
+    app.toast(tr("{0} is only on Spotify. Sign in to Spotify's web player once and ToastiAudio can play it.", t.title), { label: tr('Sign in'), run: () => app.try(() => call('webOpen')) });
+    this.#fail(t, '');
+  }
+  async #lean(b, again = true) {
+    if (await call('lean', b).catch(() => false)) { this.leaned = b; return; }
+    if (again) this.lt = setTimeout(() => this.#lean(b, false), 1500); // the sound had not started yet
+  }
   #fail(t, why) {
     if (t !== this.track) return;
-    app.toast(tr(`{0} ${why}`, t.title));
+    if (why) app.toast(tr(`{0} ${why}`, t.title));
     this.loading = false;
     if (++this.#failed >= 4 || this.#after() < 0) { this.playing = false; this.cold = true; this.#halt(); return; }
     this.next();
@@ -351,7 +390,7 @@ class Player {
         const alt = r?.tracks.sort((a, b) => Math.abs(a.duration - t.duration) - Math.abs(b.duration - t.duration)).find((x) => !this.#yt.tries.includes(x.ref) && key(x.title).includes(key(t.title)) && (!t.duration || Math.abs(x.duration - t.duration) < 25));
         if (alt) { this.#yt.tries.push(alt.ref); return this.#toYt({ cmd: 'load', id: alt.ref, play: true }); }
       }
-      this.#fail(t, 'is not allowed to play outside YouTube');
+      this.#instead(t, 0, 'is not allowed to play outside YouTube');
     }
   }
   // A match of the wrong length is looked up once more, which also mends ones saved by older versions.

@@ -1,3 +1,7 @@
+import { artistKeys, byArtist } from '../shared/artists.js';
+import { songKey } from '../shared/mix.js';
+import { finder } from '../shared/search.js';
+
 // Search and playlists only. Playback uses YouTube's own embedded player.
 let client;
 const yt = () => (client ||= import('youtubei.js').then(({ Innertube }) => Innertube.create({ retrieve_player: false, generate_session_locally: true })).catch((e) => { client = null; throw e; }));
@@ -6,10 +10,31 @@ const art = (id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 export const make = (id, title, artist, duration, album = '') => ({ id: 'yt:' + id, src: 'yt', ref: id, title: title || id, artist: (artist || '').replace(/ - Topic$/, ''), album, duration: duration || 0, cover: art(id), coverBig: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` });
 
 export const warm = () => { yt().catch(() => {}); };
-export async function search(q, kind = 'song') {
+const song = (x) => make(x.id, x.title?.toString?.(), (x.artists || x.authors || []).map((a) => a.name).join(', ') || x.author?.name, x.duration?.seconds, x.album?.name);
+async function look(q, kind) {
   const r = await (await yt()).music.search(q, { type: kind });
-  const items = (kind === 'song' ? r.songs : r.videos)?.contents || r.contents?.flatMap((c) => c.contents || []) || [];
-  return { tracks: items.filter((x) => x.id).map((x) => make(x.id, x.title, (x.artists || x.authors || []).map((a) => a.name).join(', ') || x.author?.name, x.duration?.seconds, x.album?.name)), lists: [] };
+  return ((kind === 'song' ? r.songs : r.videos)?.contents || r.contents?.flatMap((c) => c.contents || []) || []).filter((x) => x.id).map(song);
+}
+export async function search(q, kind = 'song', typed = false) {
+  const tracks = await look(q, kind), f = finder(q, 1), fits = (t) => f(`${t.title}\n${t.artist}`, t);
+  // Some songs were only ever uploaded as a video. When no song has the words, videos that do come first.
+  if (typed && kind === 'song' && !tracks.some(fits)) { const more = (await look(q, 'video').catch(() => [])).filter((t) => fits(t) && !tracks.some((x) => x.id === t.id)); tracks.unshift(...more); }
+  return { tracks, lists: [] };
+}
+// Everything YouTube Music has by one artist: the songs, then videos of songs that are not among them.
+export async function artist(names) {
+  const y = await yt(), same = (n) => names.some((x) => { const k = artistKeys([x, n]); return k.get(x) === k.get(n); });
+  for (const name of names.slice(0, 3)) {
+    const hit = (await y.music.search(name, { type: 'artist' })).artists?.contents?.find((a) => same(a.name));
+    if (!hit) continue;
+    const page = await y.music.getArtist(hit.id), more = page.sections.map((s) => s.header?.more_content?.endpoint?.payload?.browseId).find((x) => /^VLOLAK/.test(x));
+    const [all, clips, found] = await Promise.all([page.getAllSongs().catch(() => null), more ? y.music.getPlaylist(more.slice(2)).then((l) => l.items, () => []) : [], look(hit.name, 'video').catch(() => [])]);
+    const songs = (all?.contents || page.sections.find((s) => s.type === 'MusicShelf')?.contents || []).filter((x) => x.id).map(song), have = new Set(songs.map(songKey));
+    const shelf = page.sections.filter((s) => s.type === 'MusicCarouselShelf').flatMap((s) => s.contents).filter((x) => x.item_type === 'video');
+    const videos = [...clips, ...shelf].filter((x) => x.id).map(song).concat(found).map((t) => ({ ...t, artist: t.artist || hit.name })).filter(byArtist([...names, hit.name]));
+    return [...songs, ...videos.filter((t) => !have.has(songKey(t)) && have.add(songKey(t)))];
+  }
+  return (await search(names[0])).tracks.filter(byArtist(names));
 }
 export async function similar(id) {
   const p = await (await yt()).music.getUpNext(id, true);

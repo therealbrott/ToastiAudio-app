@@ -1,4 +1,5 @@
 <script>
+  import { artistsOf } from '../../shared/artists.js';
   import { tr } from '../lib/i18n.svelte.js';
   // Only the rows on screen exist, so lists of any length stay fast.
   import { app, sorters } from '../lib/app.svelte.js';
@@ -36,6 +37,7 @@
       { label: tr('New playlist with this'), run: () => (app.ask = { title: tr('New playlist'), value: '', button: tr('Create playlist'), done: (n) => app.newPlaylist(n, list) }) },
       ...app.playlists.map((p) => ({ label: tr('Add to {0}', p.name), run: () => app.addTo(p.id, list) })),
       ...(onremove && !sort.key ? [null, { label: jump ? tr('Remove from queue') : tr('Remove from this playlist'), run: () => onremove(idx) }] : []),
+      ...(one?.artist && !one.live ? [null, { label: tr('Songs by {0}', artistsOf(one.artist)[0]), run: () => app.openArtist(artistsOf(one.artist)[0]) }] : []),
       ...(one?.src === 'local' ? [null, { label: tr('Show in folder'), run: () => call('reveal', one.path) }] : []),
       ...(one && (one.spId || ['yt', 'spotify'].includes(one.src)) ? [null, { label: tr('Copy song link'), run: () => app.copyLink(one) }] : []),
       ...(one?.src === 'yt' ? [{ label: tr('Open in YouTube Music'), run: () => call('openLink', one.ref ? 'https://music.youtube.com/watch?v=' + one.ref : 'https://music.youtube.com/search?q=' + encodeURIComponent(`${one.artist} ${one.title}`)) }] : []),
@@ -79,7 +81,7 @@
           {#if app.settings.showCoversInLists}<Cover track={t} size={96} />{:else}<span class="n">{i + 1}</span>{/if}
           <span class="go"><Icon name={t.id === nowId && player.playing ? 'pause' : 'play'} size={18} /></span>
         </button>
-        <span class="who"><b dir="auto">{t.title}{#if jump && t.pick}<i title={tr('Added by smart shuffle')}><Icon name="spark" size={11} /></i>{/if}{#if app.liked(t)}<i title={tr('Liked')}><Icon name="liked" size={12} /></i>{/if}{#if t.ly && app.settings.showLyricMark}<i title={t.ly === 2 ? tr('Has timed lyrics') : tr('Has lyrics')}><Icon name="lyrics" size={13} /></i>{/if}</b><small dir="auto">{t.artist || tr('Unknown artist')}</small></span>
+        <span class="who"><b dir="auto">{t.title}{#if jump && (t.pick || t.more)}<i title={t.pick ? tr('Added by smart shuffle') : tr('Similar to your last song')}><Icon name="spark" size={11} /></i>{/if}{#if app.liked(t)}<i title={tr('Liked')}><Icon name="liked" size={12} /></i>{/if}{#if t.ly && app.settings.showLyricMark}<i title={t.ly === 2 ? tr('Has timed lyrics') : tr('Has lyrics')}><Icon name="lyrics" size={13} /></i>{/if}</b><small dir="auto">{t.artist || tr('Unknown artist')}</small></span>
         {#if columns}<span class="album" dir="auto">{t.album || ''}</span>{#if app.settings.showFormat}<span class="format">{t.format || { yt: 'YouTube', spotify: 'Spotify' }[t.src] || tr('Web')}</span>{/if}{/if}
         <span class="duration">{t.live ? tr('Live') : clock(t.duration)}</span>
       </div>

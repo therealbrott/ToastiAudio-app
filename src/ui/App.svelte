@@ -3,7 +3,7 @@
   import { app } from './lib/app.svelte.js';
   import { player } from './lib/player.svelte.js';
   import { words } from './lib/words.svelte.js';
-  import { accentFrom, art, call, collator, comboOf, match, many, spell } from './lib/util.js';
+  import { accentFrom, art, call, collator, comboOf, many, search as seek, spell } from './lib/util.js';
   import { APP_KEYS } from '../shared/settings.js';
   import Sidebar from './parts/Sidebar.svelte';
   import PlayerBar from './parts/PlayerBar.svelte';
@@ -27,7 +27,7 @@
     if (v.name === 'history') return app.history;
     return [];
   });
-  const shown = $derived(app.query.trim() ? base.filter(match(app.query)) : base);
+  const shown = $derived(app.query.trim() ? seek(base, app.query) : base);
   const title = $derived(v.name === 'songs' ? tr('Songs') : v.name === 'liked' ? tr('Liked') : v.name === 'history' ? tr('History') : v.name === 'playlist' ? app.playlists.find((p) => p.id === v.id)?.name : v.title);
   const total = $derived(shown.reduce((n, t) => n + (t.duration || 0), 0));
   const hero = $derived(v.name === 'group' && v.back === 'albums' ? v.tracks.find((t) => t.hasArt || t.artUrl) || null : null);
@@ -93,6 +93,7 @@
         <div class="pagehead" class:hero={!!hero} style:--glow={glow}>
           {#if hero}<div class="heroart"><Cover track={hero} size={320} /></div>{/if}
           <div class="what">{#if v.back}<button class="icon back" aria-label={tr('Back to {0}', tr(v.back))} onclick={() => app.go(v.back)}><Icon name="back" /></button>{/if}<h1 dir="auto">{title}</h1>{#if v.by}<p class="by" dir="auto">{v.by}</p>{/if}<p class="sub">{v.year ? `${v.year}${tr(', ')}` : ''}{many(shown.length, 'song')}{total ? `${tr(', ')}${spell(total)}` : ''}</p></div>
+          {#if v.artist}<div class="from" role="group" aria-label={tr('Show songs from')}>{#each [['mine', tr('On this PC')], ['yt', 'YouTube Music'], ...(app.spotify ? [['spotify', 'Spotify'], ['both', tr('Both')]] : [])] as [id, label] (id)}<button aria-pressed={v.from === id} disabled={v.busy} onclick={() => app.artistFrom(id)}>{label}</button>{/each}</div>{/if}
           <div class="acts">
             <button class="main" disabled={!shown.length} onclick={() => player.play(shown)}>{tr('Play')}</button>
             <button disabled={!shown.length} onclick={() => { app.set({ shuffle: true }); player.play(shown, Math.floor(Math.random() * shown.length)); }}>{tr('Shuffle')}</button>
@@ -106,7 +107,8 @@
             {#if fromSpotify}<button disabled={!!app.linking} title={tr('Makes a link that plays these songs on YouTube Music')} onclick={mix}>{app.linking ? tr('Finding song {0} of {1}…', Math.min(app.linking.n + 1, app.linking.of), app.linking.of) : tr('Copy YouTube Music link')}</button>{/if}
           </div>
         </div>
-        {#if !shown.length}<p class="none">{app.query ? tr('Nothing matches "{0}".', app.query) : v.name === 'playlist' ? tr('This playlist is empty. Right-click any song to add it here, or drop files on this window.') : v.name === 'liked' ? tr('Press the heart next to a song and it shows up here.') : v.name === 'history' ? tr('Songs you play will show up here, newest first.') : tr('No songs here.')}</p>{/if}
+        {#if !shown.length}<p class="none" role="status">{v.busy ? tr('Finding songs…') : app.query ? tr('Nothing matches "{0}".', app.query) : v.name === 'playlist' ? tr('This playlist is empty. Right-click any song to add it here, or drop files on this window.') : v.name === 'liked' ? tr('Press the heart next to a song and it shows up here.') : v.name === 'history' ? tr('Songs you play will show up here, newest first.') : tr('No songs here.')}</p>
+          {#if app.query.trim()}<button class="online" onclick={() => app.go('stream', { q: `${app.query.trim()} ${v.artist?.[0] || ''}`.trim() })}>{tr('Search YouTube Music')}</button>{/if}{/if}
       {/snippet}
       {#key v}<TrackList tracks={shown} sortable={v.name !== 'history'} columns={app.mini !== 'app'} {header} onmove={editable ? move : null} onremove={editable ? remove : null} />{/key}
     {/if}
@@ -140,6 +142,8 @@
   .hero .what h1 { font-size: 2.6em; } .by { font-size: 1.15em; font-weight: 600; margin-top: 4px; }
   .heroart { flex: none; width: clamp(120px, 17vw, 200px); aspect-ratio: 1; border-radius: var(--r); overflow: hidden; box-shadow: 0 10px 30px #0006; animation: rise .55s cubic-bezier(.2, 1.35, .4, 1) both; }
   @keyframes rise { from { opacity: 0; transform: translateY(40px); } }
+  .online { margin: 0 20px 20px; }
+  .from { display: flex; flex-wrap: wrap; gap: 4px; flex-basis: 100%; } .from button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
   .back { margin-bottom: 4px; margin-inline-start: -8px; } :global([dir=rtl]) .back { scale: -1 1; }
   .none { padding: 8px 20px 24px; color: var(--dim-text); }
   .drop { position: absolute; inset: 10px; z-index: 40; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: calc(var(--r) + 6px); background: color-mix(in srgb, var(--bg) 88%, transparent); pointer-events: none; }

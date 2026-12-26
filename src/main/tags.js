@@ -101,7 +101,7 @@ export async function readTrack(file, stat) {
     t.yt = /(?:v=|youtu\.be\/)([\w-]{11})/.exec(link)?.[1] || '';
     words = lyricsInside(meta);
   } catch { /* unreadable tags: the file name is good enough */ }
-  t.hasArt ||= await folderArt(path.dirname(file));
+  t.dirArt = !t.hasArt && await folderArt(path.dirname(file)); // settleArt decides who may use it
   if (!words || !isSynced(words)) words = (await lyricsBeside(file))?.text || words;
   t.ly = !words ? 0 : isSynced(words) ? 2 : 1;
   return t;

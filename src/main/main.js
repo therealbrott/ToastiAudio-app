@@ -11,6 +11,8 @@ import { JsonFile } from './store.js';
 import { DEFAULTS, GLOBAL_KEYS, LOOK_KEYS, cleanSettings } from '../shared/settings.js';
 import { isAudio, isPlaylist } from './formats.js';
 import { readTrack } from './tags.js';
+import { search } from '../shared/search.js';
+import { settleArt } from '../shared/folderart.js';
 import { clearCache, cover, forgetArt, handleMedia, initMedia } from './media.js';
 import { findAlbums } from './albums.js';
 import { loadPlaylist, toM3u } from './playlists.js';
@@ -68,20 +70,27 @@ function scan() {
   const folders = S().folders;
   const known = Object.create(null);
   for (const [f, m, d] of library.data.skipped || []) known[f] = [m, d, false];
-  for (const t of library.data.tracks) known[t.path] = [t.mtime, t.duration, true];
+  // Before 0.2.9 a song did not say whose picture it had, so those with one are read once more.
+  for (const t of library.data.tracks) known[t.path] = [t.mtime, t.duration, !t.hasArt || t.dirArt !== undefined];
   scanning = new Worker(new URL('./scan-worker.js', import.meta.url), { workerData: { job: 'scan', folders, minSeconds: S().minSeconds, known } });
   send('scan', { on: true, done: 0 });
   const map = byPath();
   const finish = (error) => { scanning = null; send('scan', { on: false, error }); };
-  scanning.on('message', (m) => {
+  scanning.on('message', async (m) => {
     if (m.type === 'batch') {
-      for (const t of m.tracks) { t.added = map.get(t.path)?.added || t.added; map.set(t.path, t); }
-      send('tracks', m.tracks); send('scan', { on: true, done: m.done });
+      for (let t of m.tracks) {
+        const was = map.get(t.path); t.added = was?.added || t.added;
+        if (was && was.mtime === t.mtime) t = { ...was, hasArt: t.hasArt || t.dirArt, dirArt: t.dirArt };
+        map.set(t.path, t);
+      }
+      send('tracks', m.tracks.map((t) => map.get(t.path))); send('scan', { on: true, done: m.done });
     } else if (m.type === 'done') {
       const seen = new Set(m.seen), under = (p, f) => p.startsWith(f.endsWith(path.sep) ? f : f + path.sep);
       // Tracks on an unplugged drive stay in the library.
       const tracks = [...map.values()].filter((t) => seen.has(t.path) || (folders.some((f) => under(t.path, f)) && !m.reachable.some((f) => under(t.path, f))));
       const skip = new Map((library.data.skipped || []).map((x) => [x[0], x])); for (const x of m.skipped) skip.set(x[0], x);
+      const redo = settleArt(tracks); for (const t of redo) if (!t.hasArt) delete t.looked;
+      await Promise.all(redo.map((t) => forgetArt(t.path)));
       library.set({ tracks, skipped: [...skip.values()] });
       send('library', tracks); finish(); lookup();
     }
@@ -108,14 +117,25 @@ async function expand(paths) {
     else if (isPlaylist(p) && depth === 0) found.push(await loadPlaylist(p, known));
   };
   for (const p of paths.slice(0, 500)) await add(p, 0);
+  settleArt(out.filter((t) => !known.has(t.path)));
   return { tracks: out, playlists: found };
 }
 
 // Spotify songs become your own files or YouTube Music songs, so the Spotify app can stay closed.
 const swap = (tracks) => importer.build([{ name: 'x', songs: tracks }], library.data.tracks, found.data, true).lists[0].tracks;
-const sp = () => ({ solo: soloist, web })[S().spotifyPlayer] || spotify;
+let standIn = null; // the Spotify player used for a song that YouTube Music does not have
+const sp = () => standIn || { solo: soloist, web }[S().spotifyPlayer] || spotify;
+const playInstead = async (r, ms) => {
+  if (S().spotifyPlayer !== 'here') return sp().play(r, ms);
+  let why = new Error("Sign in to Spotify's web player in Settings, Streaming");
+  if (!web.signedOut()) try { standIn = web; return await web.play(r, ms); } catch (e) { why = e; }
+  standIn = null;
+  // The Spotify app only helps when it is already open, so it never opens on its own.
+  if (await spotify.open().catch(() => false)) try { standIn = spotify; return await spotify.play(r, ms); } catch { standIn = null; }
+  throw why;
+};
 const syncPlayer = () => {
-  const p = S().spotifyPlayer;
+  const p = S().spotifyPlayer; standIn = null;
   p === 'solo' ? soloist.startSoloist().catch(() => {}) : soloist.stopSoloist();
   p === 'web' ? web.startWeb().catch(() => {}) : web.stopWeb();
 };
@@ -168,7 +188,7 @@ async function syncRemote() {
   await remote.startRemote({
     page: path.join(ROOT, 'src', 'remote', 'index.html'), port: +S().remotePort, tok: pairing.data.token, host: process.env.TOASTI_REMOTE_HOST,
     onCommand: (cmd, value) => { if (cmd === 'play' || cmd === 'queue') { const t = get(value); if (t) send('remote', cmd, t); } else send('remote', cmd, value); },
-    onSearch: (q) => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return w.length ? library.data.tracks.filter((t) => { const s = `${t.title} ${t.artist} ${t.album}`.toLowerCase(); return w.every((x) => s.includes(x)); }).slice(0, 60).map(({ id, title, artist, duration }) => ({ id: publicId(id), title, artist, duration })) : []; },
+    onSearch: (q) => { return q.trim() ? search(library.data.tracks, q).slice(0, 60).map(({ id, title, artist, duration }) => ({ id: publicId(id), title, artist, duration })) : []; },
     onCover: (id) => { const t = get(id); return t?.path && isAudio(t.path) ? cover(t.path, 640) : null; },
   });
 }
@@ -275,7 +295,7 @@ function applySystem(changed) {
 }
 
 const calls = {
-  boot: () => ({ settings: S(), playlists: lists.data, tracks: library.data.tracks, queue: S().remember || S().rememberSong ? queue.data : null, weak, lowPower: lowPower(), version: app.getVersion(), ytPort, spotify: spotify.connected(), redirect: spotify.REDIRECT, scanning: !!scanning, night: nativeTheme.shouldUseDarkColors, soloist: soloist.soloistState(), web: web.webState(), resume: !!back?.playing, mini: S().rememberWindow ? memo.data.mini || '' : '', update: updates.updateState(), updatedFrom }),
+  boot: () => ({ settings: S(), playlists: lists.data, tracks: library.data.tracks, queue: S().remember || S().rememberSong ? queue.data : null, weak, lowPower: lowPower(), version: app.getVersion(), ytPort, lean: memo.data.lean || 0, spotify: spotify.connected(), redirect: spotify.REDIRECT, scanning: !!scanning, night: nativeTheme.shouldUseDarkColors, soloist: soloist.soloistState(), web: web.webState(), resume: !!back?.playing, mini: S().rememberWindow ? memo.data.mini || '' : '', update: updates.updateState(), updatedFrom }),
   ready: () => { const f = toOpen; toOpen = []; if (f.length) openFiles(f); if (S().scanOnStart && S().folders.length) scan(); else lookup(); },
   set: async (patch) => {
     const c = cleanSettings(patch);
@@ -406,14 +426,23 @@ const calls = {
   reveal: (p) => { if (isAudio(p) && localOk(p)) shell.showItemInFolder(p); },
   openLink: (u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); },
   link, radio,
-  ytSearch: (q, kind) => youtube.search(q, kind),
+  artistSongs: async (from, names) => { names = [names].flat().map((n) => String(n).slice(0, 100)).filter(Boolean).slice(0, 5); return from === 'spotify' ? inside({ tracks: await spotify.artist(names) }).tracks : youtube.artist(names); },
+  ytSearch: (q, kind) => youtube.search(q, kind, true),
   ytNow: async () => (await yta()).now(), ytLists: async () => (await yta()).lists(), ytList: async (id) => (await yta()).open(String(id)),
   ytLogin: async (id, secret) => (await yta()).login(id, secret), ytLogout: async () => (await yta()).logout(),
   ytAddLink: async (url) => { const a = await yta(); await a.addLink(url); return a.now(); }, ytDropLink: async (id) => { const a = await yta(); a.dropLink(id); return a.now(); },
   spLogin: async () => { const r = await spotify.login(); likes.sync(); return r; }, spLogout: () => spotify.logout(), spSearch: async (q) => inside(await spotify.search(q)), spSwap: (t) => swap([t])[0], spLists: () => spotify.playlists(),
-  spList: async (id) => inside(await spotify.playlist(id)), spPlay: (r, ms) => sp().play(r, ms), spPause: () => sp().pause(), spResume: () => sp().resume(),
+  spList: async (id) => inside(await spotify.playlist(id)), spPlay: (r, ms, instead) => { standIn = null; return instead ? playInstead(r, ms) : sp().play(r, ms); },
+  // The same song on Spotify, for one YouTube Music does not have or will not play.
+  spInstead: async (t) => { if (!spotify.connected()) return null; const f = t.spId && t.cover ? { ref: t.spId } : t.spId ? await spotify.single(t.spId) : await spotify.find(t); return f && { ref: f.ref, cover: f.cover || t.cover, coverBig: f.coverBig || t.coverBig }; },
+  spPause: () => sp().pause(), spResume: () => sp().resume(),
   soloKey: (k) => soloist.setKey(String(k).trim()), soloStart: () => soloist.startSoloist(), webOpen: () => web.openWindow(), webStart: () => web.startWeb(),
-  spSeek: (s) => sp().seek(s), spVolume: (v) => sp().volume(v), spState: () => sp().state(),
+  spSeek: (s) => sp().seek(s), spVolume: (v) => { if (S().spotifyPlayer !== 'here' || standIn) return sp().volume(v); },
+  // Windows keeps this after the app closes, so the last one is remembered and put right next time.
+  lean: async (b) => {
+    const ok = await (await import('./balance.js')).setBalance(app.getAppMetrics().find((x) => x.serviceName === 'audio.mojom.AudioService')?.pid, b);
+    if (ok) { memo.data.lean = b; memo.save(); } return ok;
+  }, spState: () => sp().state(),
   lyrics: (t) => (S().lyrics === 'off' ? null : lyrics.getLyrics(t.path && !localOk(t.path) ? { ...t, path: '' } : t, S().lyrics, S().lyricsSave)),
   setLyrics: (t, text) => lyrics.setLyrics(t, text),
   pickLyrics: async (t) => { const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Lyrics', extensions: ['lrc', 'txt'] }] }); if (r.canceled) return false; await lyrics.setLyrics(t, await fsp.readFile(r.filePaths[0], 'utf8')); return true; },
@@ -485,7 +514,7 @@ app.whenReady().then(async () => {
   if (memo.data.back) { const { back: b, ...rest } = memo.data; if (Date.now() - b.at < 10 * 60e3) back = b; memo.set(rest); }
   if (memo.data.version !== app.getVersion()) { updatedFrom = memo.data.version || null; memo.set({ ...memo.data, version: app.getVersion() }); }
   await speak();
-  initMedia(path.join(data, 'media-cache'), () => S().cacheMB, (file) => library.data.tracks.find((t) => t.path === file)?.artUrl);
+  initMedia(path.join(data, 'media-cache'), () => S().cacheMB, (file) => library.data.tracks.find((t) => t.path === file));
   await lyrics.initLyrics(path.join(data, 'lyrics'));
   spotify.initSpotify(secrets, () => S().spotifyClientId.trim(), () => send('spotify', false));
   soloist.initSoloist(path.join(data, 'soloist'), (s) => send('soloist', s), () => (S().muted ? 0 : S().volume));

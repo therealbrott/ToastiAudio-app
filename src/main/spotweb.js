@@ -12,6 +12,7 @@ let step = { step: 'off' }, proc, page, windowed, starting, idle, mine = null, l
 let pending = new Map(), n = 0;
 const say = (s, message) => { step = { step: s, message }; tell(step); };
 export const webState = () => step;
+export const signedOut = () => step.step === 'signin' || !fs.existsSync(dir); // known without opening anything
 export function initWeb(folder, onStep, volumeNow, extensions, testHome) { dir = folder; tell = onStep; level = volumeNow; exts = extensions; if (testHome) home = testHome; }
 
 function browser() {

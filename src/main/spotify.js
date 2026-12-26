@@ -1,4 +1,6 @@
 import http from 'node:http';
+import { byArtist } from '../shared/artists.js';
+import { songKey } from '../shared/mix.js';
 import { randomBytes, createHash } from 'node:crypto';
 import { net, safeStorage, shell } from 'electron';
 import { choose } from './importer.js';
@@ -136,6 +138,19 @@ export async function liked(offset) {
   return { total: r.total, more: !!r.next, tracks: r.items.map((x) => { const t = track(x.item || x.track); return t && { ...t, at: Date.parse(x.added_at) || 0 }; }).filter(Boolean) };
 }
 export const find = async (t) => choose(t, (await api('GET', '/search?' + new URLSearchParams({ q: `${t.title} ${t.artist}`.slice(0, 200), type: 'track', limit: '10' }))).tracks.items.map(track).filter(Boolean));
+// Spotify gives ten songs at a time, so this stops at fifty.
+export async function artist(names) {
+  const out = new Map(), mine = byArtist(names);
+  for (const n of names.slice(0, 2)) {
+    for (let o = 0; o < 50; o += 10) {
+      const items = (await api('GET', '/search?' + new URLSearchParams({ q: `artist:"${n.replace(/"/g, '')}"`, type: 'track', limit: '10', offset: String(o) }))).tracks?.items || [];
+      const l = items.map(track).filter((t) => t && mine(t)); for (const t of l) if (!out.has(songKey(t))) out.set(songKey(t), t);
+      if (items.length < 10 || !l.length) break;
+    }
+    if (out.size) break;
+  }
+  return [...out.values()];
+}
 export const single = async (id) => track(await api('GET', `/tracks/${id}`));
 
 let known = null;
@@ -152,6 +167,8 @@ async function device() {
   if (!d) throw new Error('Open the Spotify app on this PC or your phone, then press play again');
   return (known = d.id);
 }
+// Is the Spotify app already open somewhere? Nothing is opened to find out.
+export const open = async () => !!((await api('GET', '/me/player/devices'))?.devices || []).find((x) => !x.is_restricted);
 export async function play(ref, ms = 0) {
   const go = async () => api('PUT', '/me/player/play?device_id=' + encodeURIComponent(await device()), { uris: ['spotify:track:' + ref], position_ms: Math.round(ms) });
   // The remembered device may have been closed since.
