@@ -63,7 +63,7 @@ Shuffle spreads artists out and leaves songs you just heard for later. Press it 
 
 ## Mini player
 
-The button at the bottom right makes the window small. There are three styles: a small app with your list, the cover with controls, and a slim bar.
+The button at the bottom right (bottom left in Arabic) makes the window small. There are three styles: a small app with your list, the cover with controls, and a slim bar.
 
 ## Windows media controls and shortcuts
 
@@ -78,6 +78,10 @@ ToastiAudio shows the song, artist and cover in the Windows media controls, so m
 Lyrics come from inside the file, then from an LRC, TTML or TXT file with the same name beside it (or in a `lyrics` folder), then from [LRCLIB](https://lrclib.net). You can limit this to your files or turn it off.
 
 Auto captions are under **Settings, Advanced, Experimental** and are off by default. They run Whisper on your PC and download a model the first time. Singing is hard to transcribe, so expect mistakes.
+
+## Arabic / العربية
+
+Choose **العربية** under **Settings, Main settings, Language / اللغة**. The whole app switches at once and reads from right to left, and so do the tray menu and the phone remote. Your music keeps playing.
 
 ## Older PCs
 

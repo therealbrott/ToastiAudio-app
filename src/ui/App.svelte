@@ -1,4 +1,5 @@
 <script>
+  import { tr } from './lib/i18n.svelte.js';
   import { app } from './lib/app.svelte.js';
   import { player } from './lib/player.svelte.js';
   import { words } from './lib/words.svelte.js';
@@ -27,7 +28,7 @@
     return [];
   });
   const shown = $derived(app.query.trim() ? base.filter(match(app.query)) : base);
-  const title = $derived(v.name === 'songs' ? 'Songs' : v.name === 'liked' ? 'Liked' : v.name === 'history' ? 'History' : v.name === 'playlist' ? app.playlists.find((p) => p.id === v.id)?.name : v.title);
+  const title = $derived(v.name === 'songs' ? tr('Songs') : v.name === 'liked' ? tr('Liked') : v.name === 'history' ? tr('History') : v.name === 'playlist' ? app.playlists.find((p) => p.id === v.id)?.name : v.title);
   const total = $derived(shown.reduce((n, t) => n + (t.duration || 0), 0));
   const hero = $derived(v.name === 'group' && v.back === 'albums' ? v.tracks.find((t) => t.hasArt || t.artUrl) || null : null);
   let glow = $state('transparent');
@@ -36,7 +37,7 @@
   function mix(e) {
     if (shown.length <= 50) return app.copyMix(shown);
     const r = e.currentTarget.getBoundingClientRect(); // YouTube allows 50 songs a link
-    app.menu = { x: r.left, y: r.bottom, title: 'One link holds 50 songs', items: Array.from({ length: Math.ceil(shown.length / 50) }, (_, i) => ({ label: `Songs ${i * 50 + 1} to ${Math.min(shown.length, i * 50 + 50)}`, run: () => app.copyMix(shown.slice(i * 50, i * 50 + 50)) })) };
+    app.menu = { x: r.left, y: r.bottom, title: tr('One link holds 50 songs'), items: Array.from({ length: Math.ceil(shown.length / 50) }, (_, i) => ({ label: tr('Songs {0} to {1}', i * 50 + 1, Math.min(shown.length, i * 50 + 50)), run: () => app.copyMix(shown.slice(i * 50, i * 50 + 50)) })) };
   }
   const editable = $derived(v.name === 'playlist' && !app.query.trim());
 
@@ -49,7 +50,7 @@
     if (paths.length) app.try(async () => {
       const r = await call('expand', paths);
       app.took(r);
-      if (v.name === 'playlist' && r.tracks.length) app.addTo(v.id, r.tracks); else if (r.tracks.length) player.play(r.tracks); else if (!r.playlists.length) app.toast('No music in what you dropped');
+      if (v.name === 'playlist' && r.tracks.length) app.addTo(v.id, r.tracks); else if (r.tracks.length) player.play(r.tracks); else if (!r.playlists.length) app.toast(tr('No music in what you dropped'));
     });
   }
   function keys(e) {
@@ -72,12 +73,12 @@
   <div class="backdrop"></div>
   <header>
     <span class="brand"><svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true"><path d="M7 28V15C3 14 2 9 6 6c5-4 15-4 20 0 4 3 3 8-1 9v13z" fill="var(--accent)" /><path d="M11.5 23v-6M16 23V12M20.5 23v-8" stroke="var(--on-accent)" stroke-width="2.6" stroke-linecap="round" /></svg>ToastiAudio</span>
-    {#if app.mini}<span class="size">{#if player.track?.src === 'yt' && app.mini !== 'bar'}{@const vid = app.settings.ytView === 'video'}<button class="icon" aria-label={vid ? 'Show just the cover' : 'Show the video'} title={vid ? 'Show just the cover' : 'Show the video'} onclick={() => app.set({ ytView: vid ? 'music' : 'video' })}><Icon name={vid ? 'songs' : 'film'} size={15} /></button>{/if}<button class="icon" aria-label="Next mini player style" title="Next mini player style" onclick={() => app.nextMini()}><Icon name="styles" size={15} /></button><button class="icon" aria-label="Back to full size" title="Back to full size" onclick={() => app.setMini('')}><Icon name="grow" size={15} /></button></span>{/if}
+    {#if app.mini}<span class="size">{#if player.track?.src === 'yt' && app.mini !== 'bar'}{@const vid = app.settings.ytView === 'video'}<button class="icon" aria-label={vid ? tr('Show just the cover') : tr('Show the video')} title={vid ? tr('Show just the cover') : tr('Show the video')} onclick={() => app.set({ ytView: vid ? 'music' : 'video' })}><Icon name={vid ? 'songs' : 'film'} size={15} /></button>{/if}<button class="icon" aria-label={tr('Next mini player style')} title={tr('Next mini player style')} onclick={() => app.nextMini()}><Icon name="styles" size={15} /></button><button class="icon" aria-label={tr('Back to full size')} title={tr('Back to full size')} onclick={() => app.setMini('')}><Icon name="grow" size={15} /></button></span>{/if}
     {#if !app.mini}{@render find()}{/if}
-    {#snippet find()}{#if ['songs', 'liked', 'history', 'playlist', 'group', 'albums', 'artists'].includes(v.name)}<label class="find"><Icon name="search" size={16} /><input bind:this={search} type="search" placeholder="Search {title || v.name}" aria-label="Search" bind:value={app.query} /></label>{/if}{/snippet}
-    {#if app.lookup.of}<span class="scan" role="status">Finding albums and art, {app.lookup.n} of {app.lookup.of}</span>{:else if app.scan.on}<span class="scan" role="status">Checking your music{app.scan.done ? `, ${many(app.scan.done, 'file')}` : ''}</span>{/if}
-    {#if app.update.step === 'ready'}<button class="main fresh" title="Restarts ToastiAudio and installs {app.update.version}" onclick={() => app.installNow()}>Restart to update</button>{/if}
-    {#if !app.mini}<button class="icon gear" class:on={v.name === 'settings'} aria-label="Settings" title="Settings" aria-current={v.name === 'settings' ? 'page' : undefined} onclick={() => app.go('settings')}><Icon name="settings" size={18} /></button>{/if}
+    {#snippet find()}{#if ['songs', 'liked', 'history', 'playlist', 'group', 'albums', 'artists'].includes(v.name)}<label class="find"><Icon name="search" size={16} /><input bind:this={search} type="search" placeholder={tr('Search {0}', title || tr(v.name))} aria-label={tr('Search')} bind:value={app.query} /></label>{/if}{/snippet}
+    {#if app.lookup.of}<span class="scan" role="status">{tr('Finding albums and art, {0} of {1}', app.lookup.n, app.lookup.of)}</span>{:else if app.scan.on}<span class="scan" role="status">{tr('Checking your music')}{app.scan.done ? `, ${many(app.scan.done, 'file')}` : ''}</span>{/if}
+    {#if app.update.step === 'ready'}<button class="main fresh" title={tr('Restarts ToastiAudio and installs {0}', app.update.version)} onclick={() => app.installNow()}>{tr('Restart to update')}</button>{/if}
+    {#if !app.mini}<button class="icon gear" class:on={v.name === 'settings'} aria-label={tr('Settings')} title={tr('Settings')} aria-current={v.name === 'settings' ? 'page' : undefined} onclick={() => app.go('settings')}><Icon name="settings" size={18} /></button>{/if}
   </header>
   <Sidebar />
   <main>
@@ -91,28 +92,28 @@
       {#snippet header()}
         <div class="pagehead" class:hero={!!hero} style:--glow={glow}>
           {#if hero}<div class="heroart"><Cover track={hero} size={320} /></div>{/if}
-          <div class="what">{#if v.back}<button class="icon back" aria-label="Back to {v.back}" onclick={() => app.go(v.back)}><Icon name="back" /></button>{/if}<h1 dir="auto">{title}</h1>{#if v.by}<p class="by" dir="auto">{v.by}</p>{/if}<p class="sub">{v.year ? `${v.year}, ` : ''}{many(shown.length, 'song')}{total ? `, ${spell(total)}` : ''}</p></div>
+          <div class="what">{#if v.back}<button class="icon back" aria-label={tr('Back to {0}', tr(v.back))} onclick={() => app.go(v.back)}><Icon name="back" /></button>{/if}<h1 dir="auto">{title}</h1>{#if v.by}<p class="by" dir="auto">{v.by}</p>{/if}<p class="sub">{v.year ? `${v.year}${tr(', ')}` : ''}{many(shown.length, 'song')}{total ? `${tr(', ')}${spell(total)}` : ''}</p></div>
           <div class="acts">
-            <button class="main" disabled={!shown.length} onclick={() => player.play(shown)}>Play</button>
-            <button disabled={!shown.length} onclick={() => { app.set({ shuffle: true }); player.play(shown, Math.floor(Math.random() * shown.length)); }}>Shuffle</button>
+            <button class="main" disabled={!shown.length} onclick={() => player.play(shown)}>{tr('Play')}</button>
+            <button disabled={!shown.length} onclick={() => { app.set({ shuffle: true }); player.play(shown, Math.floor(Math.random() * shown.length)); }}>{tr('Shuffle')}</button>
             {#if v.name === 'playlist'}
-              <button onclick={() => app.try(async () => { const r = await call('pickFiles'); if (r) { app.took(r); if (r.tracks.length) app.addTo(v.id, r.tracks); } })}>Add files</button>
-              <button onclick={() => (app.ask = { title: 'Rename playlist', value: title, button: 'Rename', done: (name) => edit(() => ({ name })) })}>Rename</button>
-              <button onclick={() => app.try(async () => { if (await call('exportPlaylist', title, $state.snapshot(base))) app.toast('Playlist saved'); })}>Save as file</button>
-              <button onclick={() => { const old = app.playlists; app.savePlaylists(old.filter((p) => p.id !== v.id)); app.go('songs'); app.toast(`Deleted ${title}`, { label: 'Undo', run: () => app.savePlaylists(old) }); }}>Delete</button>
-            {:else if v.name === 'history'}<button disabled={!app.history.length} onclick={() => app.clearHistory()}>Clear history</button>
-            {:else if v.name === 'group' || v.name === 'liked'}<button disabled={!shown.length} onclick={() => app.newPlaylist(title, shown)}>Save as playlist</button>{/if}
-            {#if fromSpotify}<button disabled={!!app.linking} title="Makes a link that plays these songs on YouTube Music" onclick={mix}>{app.linking ? `Finding song ${Math.min(app.linking.n + 1, app.linking.of)} of ${app.linking.of}…` : 'Copy YouTube Music link'}</button>{/if}
+              <button onclick={() => app.try(async () => { const r = await call('pickFiles'); if (r) { app.took(r); if (r.tracks.length) app.addTo(v.id, r.tracks); } })}>{tr('Add files')}</button>
+              <button onclick={() => (app.ask = { title: tr('Rename playlist'), value: title, button: tr('Rename'), done: (name) => edit(() => ({ name })) })}>{tr('Rename')}</button>
+              <button onclick={() => app.try(async () => { if (await call('exportPlaylist', title, $state.snapshot(base))) app.toast(tr('Playlist saved')); })}>{tr('Save as file')}</button>
+              <button onclick={() => { const old = app.playlists; app.savePlaylists(old.filter((p) => p.id !== v.id)); app.go('songs'); app.toast(tr('Deleted {0}', title), { label: tr('Undo'), run: () => app.savePlaylists(old) }); }}>{tr('Delete')}</button>
+            {:else if v.name === 'history'}<button disabled={!app.history.length} onclick={() => app.clearHistory()}>{tr('Clear history')}</button>
+            {:else if v.name === 'group' || v.name === 'liked'}<button disabled={!shown.length} onclick={() => app.newPlaylist(title, shown)}>{tr('Save as playlist')}</button>{/if}
+            {#if fromSpotify}<button disabled={!!app.linking} title={tr('Makes a link that plays these songs on YouTube Music')} onclick={mix}>{app.linking ? tr('Finding song {0} of {1}…', Math.min(app.linking.n + 1, app.linking.of), app.linking.of) : tr('Copy YouTube Music link')}</button>{/if}
           </div>
         </div>
-        {#if !shown.length}<p class="none">{app.query ? `Nothing matches "${app.query}".` : v.name === 'playlist' ? 'This playlist is empty. Right-click any song to add it here, or drop files on this window.' : v.name === 'liked' ? 'Press the heart next to a song and it shows up here.' : v.name === 'history' ? 'Songs you play will show up here, newest first.' : 'No songs here.'}</p>{/if}
+        {#if !shown.length}<p class="none">{app.query ? tr('Nothing matches "{0}".', app.query) : v.name === 'playlist' ? tr('This playlist is empty. Right-click any song to add it here, or drop files on this window.') : v.name === 'liked' ? tr('Press the heart next to a song and it shows up here.') : v.name === 'history' ? tr('Songs you play will show up here, newest first.') : tr('No songs here.')}</p>{/if}
       {/snippet}
       {#key v}<TrackList tracks={shown} sortable={v.name !== 'history'} columns={app.mini !== 'app'} {header} onmove={editable ? move : null} onremove={editable ? remove : null} />{/key}
     {/if}
   </main>
   <NowPanel />
   <PlayerBar />
-  {#if dropping}<div class="drop"><h1>Drop to play</h1></div>{/if}
+  {#if dropping}<div class="drop"><h1>{tr('Drop to play')}</h1></div>{/if}
 </div>
 <Overlays />
 <style>
@@ -130,8 +131,8 @@
   .find { display: flex; align-items: center; gap: 8px; flex: 0 1 380px; background: var(--soft); border-radius: var(--r); padding: 0 11px; min-width: 0; }
   .find input { flex: 1; background: none; border: 0; outline: 0; padding: 0; min-height: 30px; }
   .find:focus-within { outline: 2px solid var(--accent); }
-  .fresh { -webkit-app-region: no-drag; margin-left: auto; min-height: 28px; white-space: nowrap; }
-  .gear { -webkit-app-region: no-drag; flex: none; width: 40px; height: 32px; min-height: 0; margin-left: auto; } .fresh + .gear { margin-left: 0; } .gear.on { color: var(--link); }
+  .fresh { -webkit-app-region: no-drag; margin-inline-start: auto; min-height: 28px; white-space: nowrap; }
+  .gear { -webkit-app-region: no-drag; flex: none; width: 40px; height: 32px; min-height: 0; margin-inline-start: auto; } .fresh + .gear { margin-inline-start: 0; } .gear.on { color: var(--link); }
   .scan { font-size: .9em; color: var(--dim-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   main { grid-area: main; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: color-mix(in srgb, var(--bg) 100%, transparent); }
   :global([data-image='true']) main { background: none; }
@@ -139,7 +140,7 @@
   .hero .what h1 { font-size: 2.6em; } .by { font-size: 1.15em; font-weight: 600; margin-top: 4px; }
   .heroart { flex: none; width: clamp(120px, 17vw, 200px); aspect-ratio: 1; border-radius: var(--r); overflow: hidden; box-shadow: 0 10px 30px #0006; animation: rise .55s cubic-bezier(.2, 1.35, .4, 1) both; }
   @keyframes rise { from { opacity: 0; transform: translateY(40px); } }
-  .back { margin: 0 0 4px -8px; }
+  .back { margin-bottom: 4px; margin-inline-start: -8px; } :global([dir=rtl]) .back { scale: -1 1; }
   .none { padding: 8px 20px 24px; color: var(--dim-text); }
   .drop { position: absolute; inset: 10px; z-index: 40; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: calc(var(--r) + 6px); background: color-mix(in srgb, var(--bg) 88%, transparent); pointer-events: none; }
   /* Small windows. The first row keeps clear of Windows' own buttons. */

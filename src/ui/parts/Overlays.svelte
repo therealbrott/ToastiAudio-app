@@ -1,4 +1,5 @@
 <script>
+  import { tr } from '../lib/i18n.svelte.js';
   import { app } from '../lib/app.svelte.js';
   let w = $state(0), h = $state(0);
   const place = (el) => { el.querySelector('button')?.focus(); };
@@ -17,16 +18,16 @@
   <div class="shade" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) app.ask = null; }}>
     <form class="ask" onsubmit={submit} role="dialog" aria-modal="true" aria-label={app.ask.title}>
       <h2>{app.ask.title}</h2>
-      {#if app.ask.big}<textarea rows="12" aria-label={app.ask.title} placeholder={app.ask.hint} bind:value={app.ask.value} {@attach (el) => el.focus()}></textarea>{:else}<input type="text" aria-label="Name" bind:value={app.ask.value} {@attach (el) => { el.focus(); el.select(); }} />{/if}
-      <div class="acts"><button class="main">{app.ask.button}</button><button type="button" onclick={() => (app.ask = null)}>Cancel</button></div>
+      {#if app.ask.big}<textarea rows="12" aria-label={app.ask.title} placeholder={app.ask.hint} bind:value={app.ask.value} {@attach (el) => el.focus()}></textarea>{:else}<input type="text" aria-label={tr('Name')} bind:value={app.ask.value} {@attach (el) => { el.focus(); el.select(); }} />{/if}
+      <div class="acts"><button class="main">{app.ask.button}</button><button type="button" onclick={() => (app.ask = null)}>{tr('Cancel')}</button></div>
     </form>
   </div>
 {/if}
 {#if app.settings.barColor === 'bread' && !app.settings.breadAsked && !app.mini && !app.ask}
-  <div class="bread" role="dialog" aria-label="Your bars are bread now">
-    <h2>Your bars are bread now</h2>
-    <p>The progress and volume bars bake like a baguette as they fill. It's optional. If you keep it, you can still turn it off later in Settings, under Theme.</p>
-    <div class="acts"><button class="main" onclick={() => app.set({ breadAsked: true })}>Keep the bread</button><button onclick={() => app.set({ barColor: 'theme', breadAsked: true })}>Turn it off</button></div>
+  <div class="bread" role="dialog" aria-label={tr('Your bars are bread now')}>
+    <h2>{tr('Your bars are bread now')}</h2>
+    <p>{tr("The progress and volume bars bake like a baguette as they fill. It's optional. If you keep it, you can still turn it off later in Settings, under Theme.")}</p>
+    <div class="acts"><button class="main" onclick={() => app.set({ breadAsked: true })}>{tr('Keep the bread')}</button><button onclick={() => app.set({ barColor: 'theme', breadAsked: true })}>{tr('Turn it off')}</button></div>
   </div>
 {/if}
 {#if app.slice}{#await import('./Bread.svelte') then m}<m.default />{/await}{/if}

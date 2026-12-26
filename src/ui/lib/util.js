@@ -1,3 +1,5 @@
+import { tr } from './i18n.svelte.js';
+export { many } from './i18n.svelte.js';
 export const call = window.toasti.call;
 export const clock = (s) => {
   if (!s || !Number.isFinite(s)) return '';
@@ -14,8 +16,7 @@ export function comboOf(e) {
 }
 const SHOWN = { Super: 'Win', Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`', Numadd: 'Num +', Numsub: 'Num -', Nummult: 'Num *', Numdiv: 'Num /', Numdec: 'Num .', PageUp: 'Page Up', PageDown: 'Page Down' };
 export const showCombo = (c) => c.split('+').map((k) => SHOWN[k] || k.replace(/^Num(?=\d)/, 'Num ')).join(' + ');
-export const spell = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} hr ${m} min` : `${m} min`; };
-export const many = (n, one, more = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : more}`;
+export const spell = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? tr('{0} hr {1} min', h, m) : tr('{0} min', m); };
 export const art = (t, size = 96) => (!t ? '' : t.src === 'local' ? !t.hasArt && !t.artUrl ? '' : `/media/cover?s=${size}&p=${encodeURIComponent(t.path)}${t.artUrl ? '&w=1' : ''}` : (size > 200 && t.coverBig) || t.cover || '');
 export const fits = (rule, t) => rule === 'all' || !t || (rule === 'art' ? !!art(t) : rule === 'noart' ? !art(t) : rule === 'files' ? t.src === 'local' : t.src === 'url');
 export const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });

@@ -1,3 +1,4 @@
+import { lang, tr } from './i18n.svelte.js';
 import { app } from './app.svelte.js';
 import { parseLrc } from './lrc.js';
 import { player } from './player.svelte.js';
@@ -39,26 +40,26 @@ class Words {
     if (!t || t.src !== 'local' || this.#for === t.id) return;
     this.stopCaptions();
     this.#for = t.id;
-    this.cap = { on: true, step: 'Reading the song', done: 0, device: '', lang: '' };
+    this.cap = { on: true, step: tr('Reading the song'), done: 0, device: '', lang: '' };
     try {
       const buf = await (await fetch('/media/pcm?p=' + encodeURIComponent(t.path))).arrayBuffer();
       if (this.#for !== t.id) return;
       const audio = new Float32Array(buf, 0, Math.floor(buf.byteLength / 4));
-      if (audio.length < 16000) throw new Error('This file has no readable sound');
+      if (audio.length < 16000) throw new Error(tr('This file has no readable sound'));
       this.#worker ||= new Worker(new URL('./captions.worker.js', import.meta.url), { type: 'module' });
       this.#worker.onmessage = ({ data: m }) => {
         if (this.#for !== t.id) return;
-        if (m.type === 'download') { this.cap.step = m.got < m.of ? 'Downloading the caption model' : 'Starting the caption model'; this.cap.done = m.got / m.of; }
-        if (m.type === 'device') { this.cap.device = m.device; this.cap.step = 'Listening to the song'; this.cap.done = 0; }
-        if (m.type === 'language' && m.language) this.cap.lang = new Intl.DisplayNames(['en'], { type: 'language' }).of(m.language);
+        if (m.type === 'download') { this.cap.step = m.got < m.of ? tr('Downloading the caption model') : tr('Starting the caption model'); this.cap.done = m.got / m.of; }
+        if (m.type === 'device') { this.cap.device = m.device; this.cap.step = tr('Listening to the song'); this.cap.done = 0; }
+        if (m.type === 'language' && m.language) this.cap.lang = new Intl.DisplayNames([lang.rtl ? 'ar' : 'en'], { type: 'language' }).of(m.language);
         if (m.type === 'lines') { this.cap.done = m.done; if (m.lines.length) this.#show(m.lines, 'Auto captions'); }
         if (m.type === 'done') { call('setCaptions', $state.snapshot(t), m.lines); this.cap.on = false; this.#for = null; if (!m.lines.length) this.state = 'none'; this.#rest(); }
-        if (m.type === 'error') this.#stop('Captions stopped. ' + m.message);
+        if (m.type === 'error') this.#stop(tr('Captions stopped. ') + tr(m.message));
       };
-      this.#worker.onerror = (e) => this.#stop('Captions stopped. ' + (e.message || 'The caption model could not start'));
+      this.#worker.onerror = (e) => this.#stop(tr('Captions stopped. ') + (tr(e.message) || tr('The caption model could not start')));
       const s = app.settings;
       this.#worker.postMessage({ type: 'run', audio, model: s.captionModel, device: s.captionDevice, language: s.captionLang }, [audio.buffer]);
-    } catch (e) { if (this.#for === t.id) this.#stop('Captions stopped. ' + e.message); }
+    } catch (e) { if (this.#for === t.id) this.#stop(tr('Captions stopped. ') + tr(e.message)); }
   }
   #stop(msg) { app.toast(msg); this.#for = null; this.cap.on = false; this.#worker?.terminate(); this.#worker = null; }
   // Frees the model's memory after a minute without work.

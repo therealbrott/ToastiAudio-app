@@ -1,4 +1,5 @@
 <script>
+  import { tr } from '../lib/i18n.svelte.js';
   // Only the rows on screen exist, so lists of any length stay fast.
   import { app, sorters } from '../lib/app.svelte.js';
   import { player } from '../lib/player.svelte.js';
@@ -23,7 +24,7 @@
   function start(i) {
     if (jump) return jump(i);
     const m = app.settings.doubleClick;
-    if (m === 'one') player.play([rows[i]]); else if (m === 'next' && player.track) { player.playNext([rows[i]]); app.toast(`${rows[i].title} plays next`); } else player.play(rows, i);
+    if (m === 'one') player.play([rows[i]]); else if (m === 'next' && player.track) { player.playNext([rows[i]]); app.toast(tr('{0} plays next', rows[i].title)); } else player.play(rows, i);
   }
   const chosen = () => [...picked].sort((a, b) => a - b);
   function menu(e, i) {
@@ -31,13 +32,13 @@
     if (!picked.has(i)) { picked = new Set([i]); anchor = focus = i; }
     const idx = chosen(), list = idx.map((k) => rows[k]), one = list.length === 1 && list[0];
     app.menu = { x: e.clientX, y: e.clientY, title: one ? one.title : many(list.length, 'song'), items: [
-      { label: 'Play', run: () => (one ? (jump ? jump(i) : player.play(rows, i)) : player.play(list)) }, { label: 'Play next', run: () => player.playNext(list) }, { label: 'Add to queue', run: () => player.add(list) }, { label: list.every((t) => app.liked(t)) ? 'Unlike' : 'Like', run: () => app.like(list) }, null,
-      { label: 'New playlist with this', run: () => (app.ask = { title: 'New playlist', value: '', button: 'Create playlist', done: (n) => app.newPlaylist(n, list) }) },
-      ...app.playlists.map((p) => ({ label: `Add to ${p.name}`, run: () => app.addTo(p.id, list) })),
-      ...(onremove && !sort.key ? [null, { label: jump ? 'Remove from queue' : 'Remove from this playlist', run: () => onremove(idx) }] : []),
-      ...(one?.src === 'local' ? [null, { label: 'Show in folder', run: () => call('reveal', one.path) }] : []),
-      ...(one && (one.spId || ['yt', 'spotify'].includes(one.src)) ? [null, { label: 'Copy song link', run: () => app.copyLink(one) }] : []),
-      ...(one?.src === 'yt' ? [{ label: 'Open in YouTube Music', run: () => call('openLink', one.ref ? 'https://music.youtube.com/watch?v=' + one.ref : 'https://music.youtube.com/search?q=' + encodeURIComponent(`${one.artist} ${one.title}`)) }] : []),
+      { label: tr('Play'), run: () => (one ? (jump ? jump(i) : player.play(rows, i)) : player.play(list)) }, { label: tr('Play next'), run: () => player.playNext(list) }, { label: tr('Add to queue'), run: () => player.add(list) }, { label: list.every((t) => app.liked(t)) ? tr('Unlike') : tr('Like'), run: () => app.like(list) }, null,
+      { label: tr('New playlist with this'), run: () => (app.ask = { title: tr('New playlist'), value: '', button: tr('Create playlist'), done: (n) => app.newPlaylist(n, list) }) },
+      ...app.playlists.map((p) => ({ label: tr('Add to {0}', p.name), run: () => app.addTo(p.id, list) })),
+      ...(onremove && !sort.key ? [null, { label: jump ? tr('Remove from queue') : tr('Remove from this playlist'), run: () => onremove(idx) }] : []),
+      ...(one?.src === 'local' ? [null, { label: tr('Show in folder'), run: () => call('reveal', one.path) }] : []),
+      ...(one && (one.spId || ['yt', 'spotify'].includes(one.src)) ? [null, { label: tr('Copy song link'), run: () => app.copyLink(one) }] : []),
+      ...(one?.src === 'yt' ? [{ label: tr('Open in YouTube Music'), run: () => call('openLink', one.ref ? 'https://music.youtube.com/watch?v=' + one.ref : 'https://music.youtube.com/search?q=' + encodeURIComponent(`${one.artist} ${one.title}`)) }] : []),
     ] };
   }
   function key(e) {
@@ -61,26 +62,26 @@
   {#if columns && rows.length}
     <div class="cols" class:fmt={app.settings.showFormat}>
       <span></span>
-      {#each [['title', 'Title'], ['album', 'Album'], ['format', 'Format'], ['duration', 'Length']] as [k, label] (k)}
+      {#each [['title', tr('Title')], ['album', tr('Album')], ['format', tr('Format')], ['duration', tr('Length')]] as [k, label] (k)}
         {#if k !== 'format' || app.settings.showFormat}{#if sortable}<button onclick={() => order(k)} class={k}>{label}{sort.key === k ? (sort.dir > 0 ? ' ↑' : ' ↓') : ''}</button>{:else}<span class={k}>{label}</span>{/if}{/if}
       {/each}
     </div>
   {/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_interactive_supports_focus -->
-  <div class="rows" role="listbox" aria-label="Songs" aria-multiselectable="true" tabindex="0" onkeydown={key} style:height="{rows.length * rowH}px">
+  <div class="rows" role="listbox" aria-label={tr('Songs')} aria-multiselectable="true" tabindex="0" onkeydown={key} style:height="{rows.length * rowH}px">
     {#each shown as t, k (first + k)}
       {@const i = first + k}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div class="row" class:fmt={app.settings.showFormat} class:wide={columns} class:on={!jump && t.id === nowId} class:picked={picked.has(i)} class:focus={focus === i} class:over={over === i} data-i={i} role="option" tabindex="-1" aria-selected={picked.has(i)} style:transform="translateY({i * rowH}px)"
         onclick={(e) => click(e, i)} ondblclick={() => start(i)} oncontextmenu={(e) => menu(e, i)}
         draggable={!!onmove && !sort.key} ondragstart={(e) => { drag = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-row', i); }} ondragover={(e) => { if (drag >= 0) { e.preventDefault(); over = i; } }} ondragend={() => (drag = over = -1)} ondrop={(e) => { if (drag >= 0) { e.preventDefault(); e.stopPropagation(); if (drag !== i) onmove(drag, i); drag = over = -1; } }}>
-        <button class="art" class:none={!app.settings.showCoversInLists} tabindex="-1" aria-label="Play {t.title}" onclick={(e) => { e.stopPropagation(); t.id === nowId && !jump ? player.toggle() : jump ? jump(i) : player.play(rows, i); }}>
+        <button class="art" class:none={!app.settings.showCoversInLists} tabindex="-1" aria-label={tr('Play {0}', t.title)} onclick={(e) => { e.stopPropagation(); t.id === nowId && !jump ? player.toggle() : jump ? jump(i) : player.play(rows, i); }}>
           {#if app.settings.showCoversInLists}<Cover track={t} size={96} />{:else}<span class="n">{i + 1}</span>{/if}
           <span class="go"><Icon name={t.id === nowId && player.playing ? 'pause' : 'play'} size={18} /></span>
         </button>
-        <span class="who"><b dir="auto">{t.title}{#if jump && t.pick}<i title="Added by smart shuffle"><Icon name="spark" size={11} /></i>{/if}{#if app.liked(t)}<i title="Liked"><Icon name="liked" size={12} /></i>{/if}{#if t.ly && app.settings.showLyricMark}<i title={t.ly === 2 ? 'Has timed lyrics' : 'Has lyrics'}><Icon name="lyrics" size={13} /></i>{/if}</b><small dir="auto">{t.artist || 'Unknown artist'}</small></span>
-        {#if columns}<span class="album" dir="auto">{t.album || ''}</span>{#if app.settings.showFormat}<span class="format">{t.format || { yt: 'YouTube', spotify: 'Spotify' }[t.src] || 'Web'}</span>{/if}{/if}
-        <span class="duration">{t.live ? 'Live' : clock(t.duration)}</span>
+        <span class="who"><b dir="auto">{t.title}{#if jump && t.pick}<i title={tr('Added by smart shuffle')}><Icon name="spark" size={11} /></i>{/if}{#if app.liked(t)}<i title={tr('Liked')}><Icon name="liked" size={12} /></i>{/if}{#if t.ly && app.settings.showLyricMark}<i title={t.ly === 2 ? tr('Has timed lyrics') : tr('Has lyrics')}><Icon name="lyrics" size={13} /></i>{/if}</b><small dir="auto">{t.artist || tr('Unknown artist')}</small></span>
+        {#if columns}<span class="album" dir="auto">{t.album || ''}</span>{#if app.settings.showFormat}<span class="format">{t.format || { yt: 'YouTube', spotify: 'Spotify' }[t.src] || tr('Web')}</span>{/if}{/if}
+        <span class="duration">{t.live ? tr('Live') : clock(t.duration)}</span>
       </div>
     {/each}
   </div>

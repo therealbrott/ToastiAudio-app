@@ -1,5 +1,6 @@
 import { untrack } from 'svelte';
 import { app, tint } from './app.svelte.js';
+import { lang, tr } from './i18n.svelte.js';
 import { Engine } from './engine.js';
 import { art, call, fits } from './util.js';
 import { firstArtist, random, songKey, spread } from '../../shared/mix.js';
@@ -78,7 +79,7 @@ class Player {
       $effect(() => {
         // The Spotify app shows its own songs to Windows. Its hidden players leave that to ToastiAudio.
         const t = this.track, on = this.playing, solo = ['solo', 'web'].includes(app.settings.spotifyPlayer);
-        call('playing', on, t ? [t.title, t.artist].filter(Boolean).join(' by ') : '', t && { id: t.id, title: t.title, artist: t.artist, album: t.album, path: t.path });
+        call('playing', on, t ? [t.title, t.artist].filter(Boolean).join(tr(' by ')) : '', t && { id: t.id, title: t.title, artist: t.artist, album: t.album, path: t.path });
         ms.playbackState = on ? 'playing' : 'paused';
         if (!t) { ms.metadata = null; this.carded = ''; } else if (this.kind !== 'spotify' || solo) this.#card(t);
         untrack(() => this.#place(this.now(), true));
@@ -113,8 +114,9 @@ class Player {
     call('saveQueue', all ? { tracks: this.queue, index: song ? this.index : 0, time: song ? this.now() : 0 } : song && t ? { tracks: [t], index: 0, time: this.now() } : null);
   }
   share() {
+    const ar = lang.rtl;
     const s = app.settings, slim = (t) => t && { id: t.id, title: t.title, artist: t.artist, duration: t.duration || 0, cover: /^https:/.test(t.cover || '') ? t.cover : '' };
-    call('remoteState', { track: this.track && { ...slim(this.track), duration: this.duration || this.track.duration || 0 }, playing: this.playing, time: this.now(), speed: s.speed, volume: s.muted ? 0 : s.volume, shuffle: s.shuffle, repeat: s.repeat, next: this.queue.slice(this.index + 1, this.index + 21).map((t, k) => ({ ...slim(t), i: this.index + 1 + k })), theme: { bg: s.bg, panel: s.panel, text: s.text, accent: s.accent } });
+    call('remoteState', { ar, track: this.track && { ...slim(this.track), duration: this.duration || this.track.duration || 0 }, playing: this.playing, time: this.now(), speed: s.speed, volume: s.muted ? 0 : s.volume, shuffle: s.shuffle, repeat: s.repeat, next: this.queue.slice(this.index + 1, this.index + 21).map((t, k) => ({ ...slim(t), i: this.index + 1 + k })), theme: { bg: s.bg, panel: s.panel, text: s.text, accent: s.accent } });
   }
 
   play(tracks, i = 0) {
@@ -263,12 +265,12 @@ class Player {
       if (n?.src === 'yt' && !n.ref) call('ytFind', { id: n.id, title: n.title, artist: n.artist, duration: n.duration }).catch(() => {});
     } catch (e) { if (run === this.#run) { if (kind === 'spotify') {
       // Songs never just stop here: YouTube Music or your own file takes over, for ten minutes before Spotify is tried again.
-      if (Date.now() >= this.spBad) { this.spBad = Date.now() + 6e5; app.toast(`${e.message}. Playing from YouTube Music instead.`); return this.#open({ at }); }
+      if (Date.now() >= this.spBad) { this.spBad = Date.now() + 6e5; app.toast(tr('{0}. Playing from YouTube Music instead.', tr(e.message))); return this.#open({ at }); }
       app.toast(e.message); this.playing = this.loading = false; this.cold = true; } else this.#fail(t, 'could not be played'); } }
   }
   #fail(t, why) {
     if (t !== this.track) return;
-    app.toast(`${t.title} ${why}`);
+    app.toast(tr(`{0} ${why}`, t.title));
     this.loading = false;
     if (++this.#failed >= 4 || this.#after() < 0) { this.playing = false; this.cold = true; this.#halt(); return; }
     this.next();

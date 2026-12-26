@@ -1,3 +1,4 @@
+import { lang, speak, tr } from './i18n.svelte.js';
 import { untrack } from 'svelte';
 import { DEFAULTS, THEMES } from '../../shared/settings.js';
 import { songKey } from '../../shared/mix.js';
@@ -50,6 +51,7 @@ class App {
 
   go(name, extra = {}) { this.peek = false; this.view = { name, ...extra }; if (name !== 'songs') this.query = ''; if (name === 'liked') call('lookLikes'); }
   toast(text, action) {
+    text = tr(text);
     const id = Math.random();
     if (this.toasts.some((t) => t.text === text)) return;
     this.toasts.push({ id, text, action });
@@ -57,13 +59,13 @@ class App {
   }
   drop(id) { this.toasts = this.toasts.filter((t) => t.id !== id); }
   // Runs something that can fail and says so plainly.
-  async try(fn, prefix) { try { return await fn(); } catch (e) { this.toast(prefix ? `${prefix}. ${e.message}` : e.message); } }
+  async try(fn, prefix) { try { return await fn(); } catch (e) { this.toast(prefix ? `${tr(prefix)}. ${tr(e.message)}` : e.message); } }
 
   #spTry = 0;
   async connectSpotify() {
     const id = ++this.#spTry;
     this.spWaiting = true;
-    await this.try(async () => { await this.set({}, true); try { await call('spLogin'); } catch (e) { if (id === this.#spTry) throw e; return; } this.spotify = true; this.spLists = await call('spLists'); this.toast('Spotify is connected'); }, 'Spotify did not connect');
+    await this.try(async () => { await this.set({}, true); try { await call('spLogin'); } catch (e) { if (id === this.#spTry) throw e; return; } this.spotify = true; this.spLists = await call('spLists'); this.toast(tr('Spotify is connected')); }, tr('Spotify did not connect'));
     if (id === this.#spTry) this.spWaiting = false;
   }
 
@@ -71,12 +73,12 @@ class App {
     if (!this.settings.ytLists && !this.settings.ytSignIn) return;
     const y = await call('ytNow'); this.yt = { ...y, lists: this.yt.lists };
     if (!y.connected || !this.settings.ytSignIn) return;
-    const lists = await this.try(() => call('ytLists'), 'YouTube Music playlists did not load'); if (lists) this.yt = { ...this.yt, lists };
+    const lists = await this.try(() => call('ytLists'), tr('YouTube Music playlists did not load')); if (lists) this.yt = { ...this.yt, lists };
   }
   #ytTry = 0;
   async connectYt(id, secret) {
     const n = ++this.#ytTry; this.ytWaiting = true;
-    await this.try(async () => { try { await call('ytLogin', id, secret); } catch (e) { if (n === this.#ytTry) throw e; return; } await this.loadYt(); this.toast('YouTube Music is connected'); }, 'YouTube Music did not connect');
+    await this.try(async () => { try { await call('ytLogin', id, secret); } catch (e) { if (n === this.#ytTry) throw e; return; } await this.loadYt(); this.toast(tr('YouTube Music is connected')); }, tr('YouTube Music did not connect'));
     if (n === this.#ytTry) this.ytWaiting = false;
   }
 
@@ -85,18 +87,18 @@ class App {
     const sp = t.spId || (t.src === 'spotify' && t.ref);
     await this.try(async () => {
       const ref = !sp && (t.ref || await call('ytFind', { id: t.id, title: t.title, artist: t.artist, duration: t.duration }));
-      if (!sp && !ref) return this.toast(`${t.title} was not found on YouTube Music`);
+      if (!sp && !ref) return this.toast(tr('{0} was not found on YouTube Music', t.title));
       await call('copy', sp ? 'https://open.spotify.com/track/' + sp : 'https://music.youtube.com/watch?v=' + ref);
-      this.toast(`${sp ? 'Spotify' : 'YouTube Music'} link copied`);
-    }, 'Could not copy the link');
+      this.toast(sp ? tr('Spotify link copied') : tr('YouTube Music link copied'));
+    }, tr('Could not copy the link'));
   }
   async copyMix(tracks) {
     if (this.linking) return;
     this.linking = { n: 0, of: Math.min(50, tracks.length) };
     await this.try(async () => {
       const r = await call('ytMix', $state.snapshot(tracks)); await call('copy', r.url);
-      this.toast(`YouTube Music link copied${r.missing ? `, without ${r.missing} ${r.missing === 1 ? 'song' : 'songs'} it could not find` : ''}`);
-    }, 'Could not make the link');
+      this.toast(r.missing ? tr('YouTube Music link copied, without {0} it could not find', many(r.missing, 'song')) : tr('YouTube Music link copied'));
+    }, tr('Could not make the link'));
     this.linking = null;
   }
 
@@ -113,7 +115,7 @@ class App {
     const p = this.playlists.find((x) => x.id === id);
     if (!p) return;
     this.savePlaylists(this.playlists.map((x) => (x === p ? { ...p, tracks: [...p.tracks, ...tracks] } : x)));
-    this.toast(`Added to ${p.name}`);
+    this.toast(tr('Added to {0}', p.name));
   }
   newPlaylist(name, tracks = [], open = true) {
     const id = 'pl' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -126,7 +128,7 @@ class App {
     const r = await this.try(() => call('like', $state.snapshot(tracks), on)); if (!r) return;
     const gone = new Set(r.gone); this.likes = [...r.add, ...this.likes.filter((t) => !gone.has(t.key))];
     if (on) this.onLike?.(tracks);
-    if (on && this.likeState.step === 'permission' && !this.told.has('like')) { this.told.add('like'); this.toast('Liked here. Spotify needs your OK once before likes can go there too.', { label: 'Allow', run: () => this.connectSpotify() }); }
+    if (on && this.likeState.step === 'permission' && !this.told.has('like')) { this.told.add('like'); this.toast(tr('Liked here. Spotify needs your OK once before likes can go there too.'), { label: tr('Allow'), run: () => this.connectSpotify() }); }
   }
   // Offers an update once per version, when the window can be seen. Windows says it when it cannot.
   offer(u) {
@@ -145,14 +147,14 @@ class App {
     call('heard', x);
   }
   clearHistory() {
-    const old = this.history; if (!old.length) return this.toast('There is no history yet');
+    const old = this.history; if (!old.length) return this.toast(tr('There is no history yet'));
     this.history = []; call('setHistory', []);
-    this.toast('History cleared', { label: 'Undo', run: () => { this.history = old; call('setHistory', $state.snapshot(old)); } });
+    this.toast(tr('History cleared'), { label: tr('Undo'), run: () => { this.history = old; call('setHistory', $state.snapshot(old)); } });
   }
   // Copies playlists in. Copying again adds what is new and keeps your own changes.
   async copyIn(fn) {
     this.copying = { n: 0, of: 0 };
-    const r = await this.try(fn, 'Could not copy your playlists');
+    const r = await this.try(fn, tr('Could not copy your playlists'));
     this.copying = null;
     if (!r) return;
     const all = [...this.playlists]; let songs = 0;
@@ -162,8 +164,8 @@ class App {
       if (i < 0) all.push(p); else if (fresh.length) all[i] = { ...all[i], tracks: [...all[i].tracks, ...fresh] };
     }
     this.savePlaylists(all);
-    this.toast(!r.lists.length ? 'There were no playlists to copy' : songs ? `Copied ${many(songs, 'song')} from ${many(r.lists.length, 'playlist')}` : 'Everything was already copied');
-    if (r.refused.length) this.toast(`Spotify would not share ${r.refused.slice(0, 3).join(', ')}${r.refused.length > 3 ? ` and ${r.refused.length - 3} more` : ''}`);
+    this.toast(!r.lists.length ? tr('There were no playlists to copy') : songs ? tr('Copied {0} from {1}', many(songs, 'song'), many(r.lists.length, 'playlist')) : tr('Everything was already copied'));
+    if (r.refused.length) this.toast(r.refused.length > 3 ? tr('Spotify would not share {0} and {1} more', r.refused.slice(0, 3).join(', '), r.refused.length - 3) : tr('Spotify would not share {0}', r.refused.join(', ')));
   }
   // Remembers which video a copied song turned out to be, in every playlist that has it.
   found({ id, ref, cover, coverBig }) {
@@ -177,7 +179,7 @@ class App {
   took(r) { // tracks and playlists opened from files
     for (const p of r.playlists) {
       this.newPlaylist(p.name, p.tracks);
-      this.toast(p.missing ? `Loaded ${p.name}. ${p.missing} files could not be found.` : `Loaded ${p.name}`);
+      this.toast(p.missing ? tr('Loaded {0}. {1} files could not be found.', p.name, p.missing) : tr('Loaded {0}', p.name));
     }
   }
   get still() { return this.low || this.settings.motion === 'off'; }
@@ -187,11 +189,12 @@ export const app = new App();
 export async function boot() {
   const b = await call('boot');
   app.settings = { ...app.settings, ...b.settings };
+  await speak(app.settings.uiLang);
   app.tracks = b.tracks; app.playlists = b.playlists; app.low = b.lowPower; app.weak = b.weak; app.spotify = b.spotify; app.info = b; app.scan.on = b.scanning;
   const on = window.toasti.on;
   on('tracks', (l) => { const m = new Map(app.tracks.map((t) => [t.id, t])); for (const t of l) m.set(t.id, t); app.tracks = [...m.values()]; });
   on('library', (l) => { app.tracks = l; });
-  on('scan', (s) => { Object.assign(app.scan, s); if (s.error) app.toast('Scan stopped. ' + s.error); });
+  on('scan', (s) => { Object.assign(app.scan, s); if (s.error) app.toast(tr('Scan stopped. ') + tr(s.error)); });
   on('lookup', (x) => { app.lookup = x; });
   on('spotify', (v) => { app.spotify = v; app.spLists = []; });
   on('ytOut', () => { app.yt = { ...app.yt, connected: false, lists: [] }; });
@@ -213,10 +216,11 @@ export async function boot() {
   call('likes').then((r) => { app.likes = r.list; app.likeState = r.state; if (app.settings.likeSpotify && b.spotify) setTimeout(() => call('syncLikes'), 4000); });
   if (['ready', 'available'].includes(b.update.step)) app.offer(b.update);
   call('history').then((l) => { app.history = l; });
-  if (b.updatedFrom) app.toast(`Updated to ${b.version}`);
+  if (b.updatedFrom) app.toast(tr('Updated to {0}', b.version));
   $effect.root(() => { $effect(() => { app.settings.followWindows; app.settings.dayTheme; app.settings.nightTheme; untrack(() => app.night(dark)); }); });
   on('power', (v) => { app.low = v; });
   $effect.root(() => { $effect(paint); $effect(() => { app.settings.ytLists; app.settings.ytSignIn; untrack(() => app.loadYt()); }); });
+  $effect.root(() => { $effect(() => { speak(app.settings.uiLang); }); });
   if (b.spotify) call('spLists').then((l) => { app.spLists = l; }).catch(() => {});
   return b;
 }

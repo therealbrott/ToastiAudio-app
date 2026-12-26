@@ -1,4 +1,5 @@
 <script>
+  import { tr } from '../lib/i18n.svelte.js';
   import { app, sorters } from '../lib/app.svelte.js';
   import { player } from '../lib/player.svelte.js';
   import { collator, many } from '../lib/util.js';
@@ -13,7 +14,7 @@
       const key = albums ? name.toLowerCase() + '\n' + (t.albumArtist || t.artist).toLowerCase().split(/,| feat| & /)[0] : name.toLowerCase();
       if (!m.has(key)) m.set(key, { key, name, by: t.albumArtist || t.artist, tracks: [] });
       const g = m.get(key); g.tracks.push(t);
-      if (albums && !t.albumArtist && g.by !== t.artist) g.by = 'Various artists';
+      if (albums && !t.albumArtist && g.by !== t.artist) g.by = tr('Various artists');
     }
     return [...m.values()].sort((a, b) => collator.compare(a.name, b.name));
   });
@@ -22,7 +23,7 @@
   const open = (g) => app.go('group', { title: g.name, back: kind, by: albums ? g.by : '', year: albums ? g.tracks.find((t) => t.year)?.year : 0, tracks: [...g.tracks].sort(sorters[albums ? 'album' : 'artist']) });
 </script>
 <div class="page" onscroll={(e) => { const b = e.currentTarget; if (b.scrollTop + b.clientHeight > b.scrollHeight - 700 && limit < shown.length) limit += 80; }}>
-  <h1>{albums ? 'Albums' : 'Artists'}</h1><p class="sub">{many(shown.length, albums ? 'album' : 'artist')}</p>
+  <h1>{albums ? tr('Albums') : tr('Artists')}</h1><p class="sub">{many(shown.length, albums ? 'album' : 'artist')}</p>
   <div class="grid">
     {#each shown.slice(0, limit) as g (g.key)}
       <button class="tile" class:round={!albums} onclick={() => open(g)} ondblclick={() => player.play(g.tracks)}>
@@ -30,7 +31,7 @@
       </button>
     {/each}
   </div>
-  {#if !shown.length}<p class="sub">{app.query ? `Nothing matches "${app.query}".` : `Songs with ${albums ? 'an album' : 'an artist'} in their tags show up here.`}</p>{/if}
+  {#if !shown.length}<p class="sub">{app.query ? tr('Nothing matches "{0}".', app.query) : albums ? tr('Songs with an album in their tags show up here.') : tr('Songs with an artist in their tags show up here.')}</p>{/if}
 </div>
 <style>
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 18px; margin-top: 18px; }

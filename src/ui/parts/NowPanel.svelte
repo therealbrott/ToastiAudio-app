@@ -1,4 +1,5 @@
 <script>
+  import { tr } from '../lib/i18n.svelte.js';
   import { app } from '../lib/app.svelte.js';
   import { player } from '../lib/player.svelte.js';
   import { art, fits, many } from '../lib/util.js';
@@ -12,10 +13,10 @@
   const left = $derived(player.queue.slice(player.index + 1));
 </script>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><clipPath id="slice" clipPathUnits="objectBoundingBox"><path d="M.13 1C.09 1 .08.98.08.95V.45C-.04.38-.02.19.12.1.32-.03.68-.03.88.1c.14.09.16.28.04.35V.95C.92.98.91 1 .87 1z" /></clipPath></svg>
-<aside aria-label="Now playing" class:shut={!s.showPanel}>
-  {#if t?.src === 'yt'}<div class="view" role="group" aria-label="Show this song as">{#each [['music', 'Music'], ['video', 'Video']] as [k, l] (k)}<button aria-pressed={s.ytView === k} onclick={() => app.set({ ytView: k })}>{l}</button>{/each}</div>{/if}
+<aside aria-label={tr('Now playing')} class:shut={!s.showPanel}>
+  {#if t?.src === 'yt'}<div class="view" role="group" aria-label={tr('Show this song as')}>{#each [['music', tr('Music')], ['video', tr('Video')]] as [k, l] (k)}<button aria-pressed={s.ytView === k} onclick={() => app.set({ ytView: k })}>{l}</button>{/each}</div>{/if}
   <div class="slot" class:video class:pop={s.popArt && s.motion !== 'off'}>
-    {#if player.ytUsed}<iframe class:hide={!video} title="YouTube player" src="http://127.0.0.1:{app.info.ytPort}/yt" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" {@attach (el) => player.attach(el)}></iframe>{/if}
+    {#if player.ytUsed}<iframe class:hide={!video} title={tr('YouTube player')} src="http://127.0.0.1:{app.info.ytPort}/yt" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" {@attach (el) => player.attach(el)}></iframe>{/if}
     {#if !video && t}{#key t.id}<div class="toast {s.coverShape}" class:spin={player.playing}><Cover track={t} size={640} /></div>{/key}{#if place === 'fill' || place === 'over'}<Visualizer {place} />{/if}{:else if !t}<div class="empty"><svg viewBox="0 0 100 100" width="55%"><path d="M22 90V46C8 42 5 24 18 15c17-11 47-11 64 0 13 9 10 27-4 31v44z" fill="none" stroke="var(--line)" stroke-width="4" /></svg></div>{/if}
   </div>
   <div class="mouth"></div>
@@ -23,7 +24,7 @@
     <div class="names"><h2 dir="auto">{t.title}</h2><p class="sub" dir="auto">{[t.artist, t.album].filter(Boolean).join(', ')}</p></div>
     {#if place === 'below'}<Visualizer {place} />{/if}
   {/if}
-  <div class="next"><h3>Up next</h3><span class="sub">{left.length ? many(left.length, 'song') : ''}</span>{#if player.queue.length}<button onclick={() => player.clear()}>Clear</button>{/if}</div>
+  <div class="next"><h3>{tr('Up next')}</h3><span class="sub">{left.length ? many(left.length, 'song') : ''}</span>{#if player.queue.length}<button onclick={() => player.clear()}>{tr('Clear')}</button>{/if}</div>
   {#if s.showPanel || app.mini === 'app'}<TrackList tracks={left} columns={false} onmove={(a, b) => player.move(a + player.index + 1, b + player.index + 1)} onremove={(idx) => { for (const i of [...idx].reverse()) player.remove(i + player.index + 1); }} jump={(i) => player.jump(i + player.index + 1)} />{/if}
 </aside>
 <style>

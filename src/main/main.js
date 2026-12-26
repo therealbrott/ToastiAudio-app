@@ -121,6 +121,9 @@ const syncPlayer = () => {
 };
 let account; // loaded on first use
 const yta = () => (account ||= import('./ytaccount.js').then((m) => { m.initAccount(ytData, () => send('ytOut'), app.isPackaged ? '' : process.env.TOASTI_GOOGLE); return m; }));
+let words = null; // Arabic for the tray menu and Windows notifications
+const T = (s, a) => (words?.[s] ?? s).replace('{0}', a);
+const speak = async () => { words = S().uiLang === 'ar' ? (await import('../shared/ar.js')).default : null; };
 const inside = (r) => { if (S().spotifyPlayer !== 'here') return r; youtube.warm(); return { ...r, tracks: swap(r.tracks) }; };
 
 async function link(url) {
@@ -192,7 +195,7 @@ function showWindow() { if (win.isMinimized()) win.restore(); win.show(); win.fo
 let hinted = false;
 function toTray() {
   win.hide();
-  if (!hinted && !memo.data.hinted) { hinted = true; memo.set({ ...memo.data, hinted: true }); tray?.displayBalloon({ title: 'ToastiAudio is still open', content: 'Find it in the tray. Right-click it to quit.', icon: icon() }); }
+  if (!hinted && !memo.data.hinted) { hinted = true; memo.set({ ...memo.data, hinted: true }); tray?.displayBalloon({ title: T('ToastiAudio is still open'), content: T('Find it in the tray. Right-click it to quit.'), icon: icon() }); }
 }
 function keepBounds() {
   if (mini) { if (S().rememberWindow && !win.isMinimized()) memo.set({ ...memo.data, small: { ...memo.data.small, [mini]: win.getBounds() } }); return; }
@@ -246,10 +249,10 @@ function trayMenu(title) {
   const go = (c) => () => send('remote', c), u = updates.updateState();
   tray?.setContextMenu(Menu.buildFromTemplate([
     ...(title ? [{ label: title.slice(0, 60).replaceAll('&', '&&'), enabled: false }, { type: 'separator' }] : []),
-    { label: isPlaying ? 'Pause' : 'Play', click: go('toggle') }, { label: 'Next', click: go('next') }, { label: 'Previous', click: go('prev') }, { type: 'separator' },
-    { label: 'Open ToastiAudio', click: showWindow }, { label: 'Settings', click: () => { showWindow(); send('goto', 'settings'); } },
-    u.step === 'ready' ? { label: `Restart to update to ${u.version}`, click: () => calls.installUpdate() } : { label: 'Check for updates', click: () => { showWindow(); send('goto', 'settings', { section: 'updates' }); try { updates.check(true); } catch {} } },
-    { type: 'separator' }, { label: 'Quit', click: () => { quitting = true; app.quit(); } },
+    { label: isPlaying ? T('Pause') : T('Play'), click: go('toggle') }, { label: T('Next'), click: go('next') }, { label: T('Previous'), click: go('prev') }, { type: 'separator' },
+    { label: T('Open ToastiAudio'), click: showWindow }, { label: T('Settings'), click: () => { showWindow(); send('goto', 'settings'); } },
+    u.step === 'ready' ? { label: T('Restart to update to {0}', u.version), click: () => calls.installUpdate() } : { label: T('Check for updates'), click: () => { showWindow(); send('goto', 'settings', { section: 'updates' }); try { updates.check(true); } catch {} } },
+    { type: 'separator' }, { label: T('Quit'), click: () => { quitting = true; app.quit(); } },
   ]));
 }
 const folderSize = async (d) => { let n = 0; for (const e of await fsp.readdir(d, { withFileTypes: true }).catch(() => [])) n += e.isDirectory() ? await folderSize(path.join(d, e.name)) : (await fsp.stat(path.join(d, e.name)).catch(() => ({ size: 0 }))).size; return n; };
@@ -288,9 +291,10 @@ const calls = {
       settings.data.remoteOn = false; settings.save();
       throw new Error(e.code === 'EADDRINUSE' ? 'Another program is using that port. Pick a different one.' : e.message);
     }
+    if ('uiLang' in c) { await speak(); trayMenu(nowTitle); thumbs(); }
     return c;
   },
-  resetSettings: () => { settings.set({ ...structuredClone(DEFAULTS), breadAsked: true, folders: S().folders, spotifyClientId: S().spotifyClientId }); applySystem(); syncPlayer(); syncExtensions(); syncRemote(); send('power', lowPower()); return S(); },
+  resetSettings: () => { settings.set({ ...structuredClone(DEFAULTS), uiLang: S().uiLang, breadAsked: true, folders: S().folders, spotifyClientId: S().spotifyClientId }); applySystem(); syncPlayer(); syncExtensions(); syncRemote(); send('power', lowPower()); return S(); },
   savePlaylists: (l) => { if (Array.isArray(l)) lists.set(l); },
   saveQueue: (q) => queue.set(q),
   heard: (t) => { if (S().history && t?.id) played.set([{ ...t, at: Date.now() }, ...played.data].slice(0, 1000)); },
@@ -383,7 +387,7 @@ const calls = {
   // The window is out of sight, so Windows says it instead.
   updateNote: () => {
     const u = updates.updateState(); if (!Notification.isSupported() || !['ready', 'available'].includes(u.step)) return;
-    note = new Notification({ title: `ToastiAudio ${u.version} is ${u.step === 'ready' ? 'ready' : 'out'}`, body: u.step === 'ready' ? 'Click to open ToastiAudio and update. If you leave it, it updates when you close the app.' : 'Click to see it. You can turn these off in Settings, under Updates.', icon: icon(), silent: true });
+    note = new Notification({ title: u.step === 'ready' ? T('ToastiAudio {0} is ready', u.version) : T('ToastiAudio {0} is out.', u.version), body: u.step === 'ready' ? T('Click to open ToastiAudio and update. If you leave it, it updates when you close the app.') : T('Click to see it. You can turn these off in Settings, under Updates.'), icon: icon(), silent: true });
     note.on('click', showWindow); note.show();
   },
   syncExtensions: () => syncExtensions(),
@@ -439,7 +443,7 @@ function thumbs(on = isPlaying) {
   if (process.platform !== 'win32' || !win || win.isDestroyed()) return;
   if (!S().taskbarControls) return win.setThumbarButtons([]);
   thumbIcons ||= Object.fromEntries(['prev', 'play', 'pause', 'next'].map((n) => [n, nativeImage.createFromPath(path.join(ROOT, 'build', n + '.png'))]));
-  return win.setThumbarButtons([['Previous', 'prev', 'prev'], [on ? 'Pause' : 'Play', on ? 'pause' : 'play', 'toggle'], ['Next', 'next', 'next']].map(([tooltip, i, c]) => ({ tooltip, icon: thumbIcons[i], click: () => send('remote', c) })));
+  return win.setThumbarButtons([[T('Previous'), 'prev', 'prev'], [on ? T('Pause') : T('Play'), on ? 'pause' : 'play', 'toggle'], [T('Next'), 'next', 'next']].map(([tooltip, i, c]) => ({ tooltip, icon: thumbIcons[i], click: () => send('remote', c) })));
 }
 
 function createWindow() {
@@ -480,6 +484,7 @@ let updatedFrom = null, back = null; // back: what was going on before an update
 app.whenReady().then(async () => {
   if (memo.data.back) { const { back: b, ...rest } = memo.data; if (Date.now() - b.at < 10 * 60e3) back = b; memo.set(rest); }
   if (memo.data.version !== app.getVersion()) { updatedFrom = memo.data.version || null; memo.set({ ...memo.data, version: app.getVersion() }); }
+  await speak();
   initMedia(path.join(data, 'media-cache'), () => S().cacheMB, (file) => library.data.tracks.find((t) => t.path === file)?.artUrl);
   await lyrics.initLyrics(path.join(data, 'lyrics'));
   spotify.initSpotify(secrets, () => S().spotifyClientId.trim(), () => send('spotify', false));

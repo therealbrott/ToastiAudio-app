@@ -168,6 +168,7 @@ export const SECTIONS = [
     custom('update', 'update', 'This version', null),
   ] },
   { id: 'system', label: 'App', items: [
+    pick('uiLang', 'Language / اللغة', 'en', { en: 'English', ar: 'العربية' }),
     pick('performance', 'Low-power mode', 'auto', { auto: 'Automatic', on: 'On', off: 'Off' }, 'Turns off the visualiser, blur and heavy animation. Automatic uses it on PCs with 4 or fewer threads or under 7 GB of memory.'),
     yes('gpu', 'Use the graphics card', true, 'Turn off if the window flickers. Restart to apply.'),
     range('cacheMB', 'Space for converted files', 1000, 200, 10000, 200, ' MB', 'Formats such as APE and WMA are converted once, then reused.'),
@@ -189,7 +190,7 @@ export const SECTIONS = [
 ];
 
 // What most people need. The settings page opens on these, and everything is under Advanced.
-export const MAIN = { id: 'main', label: 'Main settings', items: ['theme', 'folders', 'spotifyClientId', 'spotifyPlayer', 'lyrics', 'motion', 'visualizer', 'miniStyle', 'closeToTray', 'updates', 'update'].map((k) => SECTIONS.flatMap((s) => s.items).find((i) => i.key === k)) };
+export const MAIN = { id: 'main', label: 'Main settings', items: ['uiLang', 'theme', 'folders', 'spotifyClientId', 'spotifyPlayer', 'lyrics', 'motion', 'visualizer', 'miniStyle', 'closeToTray', 'updates', 'update'].map((k) => SECTIONS.flatMap((s) => s.items).find((i) => i.key === k)) };
 
 export const DEFAULTS = Object.fromEntries(SECTIONS.flatMap((s) => s.items).filter((i) => i.def !== null).map((i) => [i.key, i.def]));
 Object.assign(DEFAULTS, { volume: 0.8, muted: false, repeat: 'off', shuffle: false, showPanel: true, breadAsked: false, lastVolume: 0.5, smart: false, ownExtensions: [] });

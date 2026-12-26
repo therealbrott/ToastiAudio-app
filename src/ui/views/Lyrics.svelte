@@ -1,4 +1,5 @@
 <script>
+  import { tr } from '../lib/i18n.svelte.js';
   import { app } from '../lib/app.svelte.js';
   import { player } from '../lib/player.svelte.js';
   import { words } from '../lib/words.svelte.js';
@@ -19,19 +20,19 @@
     box.scrollTo({ top: el.offsetTop - box.clientHeight * 0.38 + el.offsetHeight / 2, behavior: s.motion === 'off' ? 'auto' : 'smooth' });
   });
   $effect(() => { t; if (box) box.scrollTop = 0; });
-  const add = () => app.try(async () => { if (await call('pickLyrics', $state.snapshot(t))) words.load(); }, 'Could not read that file');
-  const type = () => { app.ask = { title: 'Paste lyrics', big: true, hint: 'Plain words, or LRC lines such as [00:12.50] with the time first', value: '', button: 'Save lyrics', done: (v) => app.try(async () => { await call('setLyrics', $state.snapshot(t), v); words.load(); }) }; };
+  const add = () => app.try(async () => { if (await call('pickLyrics', $state.snapshot(t))) words.load(); }, tr('Could not read that file'));
+  const type = () => { app.ask = { title: tr('Paste lyrics'), big: true, hint: tr('Plain words, or LRC lines such as [00:12.50] with the time first'), value: '', button: tr('Save lyrics'), done: (v) => app.try(async () => { await call('setLyrics', $state.snapshot(t), v); words.load(); }) }; };
 </script>
 <div class="tools">
-  <span class="sub">{words.source ? `Source: ${words.source}` : ''}</span>
+  <span class="sub">{words.source ? tr('Source: {0}', tr(words.source)) : ''}</span>
   {#if t && !t.live}
-    {#if words.source === 'Added by you'}<button onclick={() => app.try(async () => { await call('setLyrics', $state.snapshot(t), ''); words.load(); })}>Remove mine</button>{/if}
-    {#if words.source === 'Auto captions' && !words.cap.on}<button onclick={() => words.redo()}>Listen again</button>{/if}
-    <button onclick={add}>Add a file</button><button onclick={type}>Paste</button>
+    {#if words.source === 'Added by you'}<button onclick={() => app.try(async () => { await call('setLyrics', $state.snapshot(t), ''); words.load(); })}>{tr('Remove mine')}</button>{/if}
+    {#if words.source === 'Auto captions' && !words.cap.on}<button onclick={() => words.redo()}>{tr('Listen again')}</button>{/if}
+    <button onclick={add}>{tr('Add a file')}</button><button onclick={type}>{tr('Paste')}</button>
   {/if}
-  <button class="icon" aria-label="Lyrics settings" title="Lyrics settings" onclick={() => app.go('settings', { section: 'lyrics' })}><Icon name="settings" /></button>
+  <button class="icon" aria-label={tr('Lyrics settings')} title={tr('Lyrics settings')} onclick={() => app.go('settings', { section: 'lyrics' })}><Icon name="settings" /></button>
 </div>
-{#if words.cap.on}<div class="cap" role="status"><span>{words.cap.step}{words.cap.device ? ` on your ${words.cap.device === 'webgpu' ? 'graphics card' : 'processor'}` : ''}{words.cap.lang ? ` in ${words.cap.lang}` : ''}, {Math.round(words.cap.done * 100)}%</span><progress value={words.cap.done}></progress><button onclick={() => words.stopCaptions()}>Stop</button></div>{/if}
+{#if words.cap.on}<div class="cap" role="status"><span>{words.cap.step}{words.cap.device ? ' ' + (words.cap.device === 'webgpu' ? tr('on your graphics card') : tr('on your processor')) : ''}{words.cap.lang ? ' ' + tr('in {0}', words.cap.lang) : ''}, {Math.round(words.cap.done * 100)}%</span><progress value={words.cap.done}></progress><button onclick={() => words.stopCaptions()}>{tr('Stop')}</button></div>{/if}
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="page lyr" class:synced={words.synced} bind:this={box} onwheel={() => (held = Date.now())} style:font-size="{s.lyricsSize}px" style:text-align={s.lyricsAlign}>
   {#if words.lines.length}
@@ -41,11 +42,11 @@
     {/each}
   {:else}
     <div class="empty">
-      {#if !t}<h2>Play a song to see its lyrics</h2>
-      {:else if words.state === 'loading'}<h2>Finding lyrics…</h2>
-      {:else if words.error}<h2>Could not reach the lyrics service</h2><p class="sub">{words.error}</p><button class="main" onclick={() => words.load()}>Try again</button>
-      {:else if s.lyrics === 'off'}<h2>Lyrics are off</h2><button class="main" onclick={() => app.set({ lyrics: 'auto' }, true)}>Turn on lyrics</button>
-      {:else if !words.cap.on}<h2>No lyrics for this one</h2><p class="sub">Add a file, paste them in{t.src === 'local' ? ', or let this PC listen and write captions' : ''}.</p>{#if t.src === 'local'}<button class="main" onclick={() => (s.captions ? words.caption() : app.go('settings', { section: 'lab' }))}>{s.captions ? 'Make captions' : 'Set up auto captions'}</button>{/if}{/if}
+      {#if !t}<h2>{tr('Play a song to see its lyrics')}</h2>
+      {:else if words.state === 'loading'}<h2>{tr('Finding lyrics…')}</h2>
+      {:else if words.error}<h2>{tr('Could not reach the lyrics service')}</h2><p class="sub">{tr(words.error)}</p><button class="main" onclick={() => words.load()}>{tr('Try again')}</button>
+      {:else if s.lyrics === 'off'}<h2>{tr('Lyrics are off')}</h2><button class="main" onclick={() => app.set({ lyrics: 'auto' }, true)}>{tr('Turn on lyrics')}</button>
+      {:else if !words.cap.on}<h2>{tr('No lyrics for this one')}</h2><p class="sub">{t.src === 'local' ? tr('Add a file, paste them in, or let this PC listen and write captions.') : tr('Add a file or paste them in.')}</p>{#if t.src === 'local'}<button class="main" onclick={() => (s.captions ? words.caption() : app.go('settings', { section: 'lab' }))}>{s.captions ? tr('Make captions') : tr('Set up auto captions')}</button>{/if}{/if}
     </div>
   {/if}
 </div>

@@ -2,6 +2,7 @@
   let tab = $state('yt'), text = $state({ yt: '', spotify: '', radio: '' }), results = $state.raw({}), busy = $state(false), url = $state(''), n = 0;
 </script>
 <script>
+  import { tr } from '../lib/i18n.svelte.js';
   import { app } from '../lib/app.svelte.js';
   import { player } from '../lib/player.svelte.js';
   import { call } from '../lib/util.js';
@@ -14,32 +15,32 @@
     const k = tab, q = text[k].trim(), id = ++n;
     if (!q && k !== 'radio') return;
     busy = true;
-    const got = await app.try(() => run[k](q), `${tabs[k]} search failed`);
+    const got = await app.try(() => run[k](q), tr('{0} search failed', tr(tabs[k])));
     if (id === n) busy = false;
     if (got) results = { ...results, [k]: { ...got, q } };
   }
   async function open(e) {
     e.preventDefault(); busy = true;
-    const got = await app.try(() => call('link', url), 'Could not open that link');
+    const got = await app.try(() => call('link', url), tr('Could not open that link'));
     busy = false;
     if (!got) return;
-    if (!got.tracks.length) return app.toast('That playlist has no songs that can be played');
+    if (!got.tracks.length) return app.toast(tr('That playlist has no songs that can be played'));
     if (got.name) app.go('group', { title: got.name, back: 'stream', tracks: got.tracks }); else player.play(got.tracks);
     url = '';
   }
-  async function openList(l) { busy = true; const g = await app.try(() => call('spList', l.id), 'Could not open that playlist'); busy = false; if (g) app.go('group', { title: g.name, back: 'stream', tracks: g.tracks }); }
+  async function openList(l) { busy = true; const g = await app.try(() => call('spList', l.id), tr('Could not open that playlist')); busy = false; if (g) app.go('group', { title: g.name, back: 'stream', tracks: g.tracks }); }
   $effect(() => { if (tab === 'spotify' && app.settings.spotifyPlayer === 'here') call('ytWarm'); });
   $effect(() => { if (tab === 'radio' && !results.radio) search(); });
 </script>
 {#snippet header()}
   <div class="top">
-    <h1>Streaming</h1>
-    <form onsubmit={open}><input type="text" bind:value={url} placeholder="Paste a YouTube, YouTube Music, Spotify or radio link" aria-label="Link" /><button disabled={!url.trim() || busy}>Open link</button></form>
-    <div class="tabs" role="tablist">{#each Object.entries(tabs) as [id, label] (id)}<button role="tab" aria-selected={tab === id} onclick={() => (tab = id)}>{label}</button>{/each}</div>
-    {#if tab === 'spotify' && !app.spotify}<div class="need"><p>Sign in with your own Spotify account to search it and see your playlists. ToastiAudio plays the songs, so the Spotify app can stay closed.</p><button class="main" onclick={() => (app.settings.spotifyClientId ? app.connectSpotify() : app.go('settings', { section: 'stream' }))}>{app.settings.spotifyClientId ? 'Connect Spotify' : 'Set up Spotify'}</button>{#if app.spWaiting}<p class="sub" role="status">Finish signing in in your browser.</p>{/if}</div>
-    {:else}<form onsubmit={search}><input type="search" bind:value={text[tab]} placeholder={tab === 'radio' ? 'Station name' : `Search ${tabs[tab]}`} aria-label="Search {tabs[tab]}" /><button class="main" disabled={busy}>Search</button></form>{/if}
-    {#if busy}<p class="sub" role="status">Looking…</p>{:else if r && !r.tracks.length && !r.lists?.length}<p class="sub">Nothing found for "{r.q}".</p>{/if}
-    {#if r?.lists?.length}<div class="lists">{#each r.lists as l (l.id)}<button onclick={() => openList(l)} title="Playlist by {l.by}">{l.name}</button>{/each}</div>{/if}
+    <h1>{tr('Streaming')}</h1>
+    <form onsubmit={open}><input type="text" bind:value={url} placeholder={tr('Paste a YouTube, YouTube Music, Spotify or radio link')} aria-label={tr('Link')} /><button disabled={!url.trim() || busy}>{tr('Open link')}</button></form>
+    <div class="tabs" role="tablist">{#each Object.entries(tabs) as [id, label] (id)}<button role="tab" aria-selected={tab === id} onclick={() => (tab = id)}>{tr(label)}</button>{/each}</div>
+    {#if tab === 'spotify' && !app.spotify}<div class="need"><p>{tr('Sign in with your own Spotify account to search it and see your playlists. ToastiAudio plays the songs, so the Spotify app can stay closed.')}</p><button class="main" onclick={() => (app.settings.spotifyClientId ? app.connectSpotify() : app.go('settings', { section: 'stream' }))}>{app.settings.spotifyClientId ? tr('Connect Spotify') : tr('Set up Spotify')}</button>{#if app.spWaiting}<p class="sub" role="status">{tr('Finish signing in in your browser.')}</p>{/if}</div>
+    {:else}<form onsubmit={search}><input type="search" bind:value={text[tab]} placeholder={tab === 'radio' ? tr('Station name') : tr('Search {0}', tr(tabs[tab]))} aria-label={tr('Search {0}', tr(tabs[tab]))} /><button class="main" disabled={busy}>{tr('Search')}</button></form>{/if}
+    {#if busy}<p class="sub" role="status">{tr('Looking…')}</p>{:else if r && !r.tracks.length && !r.lists?.length}<p class="sub">{tr('Nothing found for "{0}".', r.q)}</p>{/if}
+    {#if r?.lists?.length}<div class="lists">{#each r.lists as l (l.id)}<button onclick={() => openList(l)} title={tr('Playlist by {0}', l.by)}>{l.name}</button>{/each}</div>{/if}
   </div>
 {/snippet}
 {#key tab}<TrackList tracks={r?.tracks || []} {header} />{/key}
