@@ -11,15 +11,28 @@ export const make = (id, title, artist, duration, album = '') => ({ id: 'yt:' + 
 
 export const warm = () => { yt().catch(() => {}); };
 const song = (x) => make(x.id, x.title?.toString?.(), (x.artists || x.authors || []).map((a) => a.name).join(', ') || x.author?.name, x.duration?.seconds, x.album?.name);
-async function look(q, kind) {
-  const r = await (await yt()).music.search(q, { type: kind });
-  return ((kind === 'song' ? r.songs : r.videos)?.contents || r.contents?.flatMap((c) => c.contents || []) || []).filter((x) => x.id).map(song);
+const songsIn = (r, kind) => ((kind === 'song' ? r.songs : r.videos)?.contents || r.contents?.flatMap?.((c) => c.contents || []) || []).filter((x) => x.id).map(song);
+const look = async (q, kind) => songsIn(await (await yt()).music.search(q, { type: kind }), kind);
+let typing = null; // the search on screen, so its next page can follow
+// The next songs of that search. YouTube gives twenty at a time. After the last song come the videos.
+export async function more(q) {
+  const s = typing; if (s?.q !== q) return { tracks: [], more: false };
+  for (let i = 0; i < 4; i++) {
+    let l;
+    if (s.page?.has_continuation) { s.page = await s.page.getContinuation(); l = (s.page.contents?.contents || []).filter((x) => x.id).map(song); }
+    else if (s.kind === 'song') { const page = await (await yt()).music.search(q, { type: 'video' }); s.kind = 'video'; s.page = page; l = songsIn(page, 'video'); }
+    else return { tracks: [], more: false };
+    const tracks = l.filter((t) => !s.seen.has(t.id) && s.seen.add(t.id));
+    if (tracks.length) return { tracks, more: true };
+  }
+  return { tracks: [], more: false };
 }
 export async function search(q, kind = 'song', typed = false) {
-  const tracks = await look(q, kind), f = finder(q, 1), fits = (t) => f(`${t.title}\n${t.artist}`, t);
+  const page = await (await yt()).music.search(q, { type: kind }), tracks = songsIn(page, kind), f = finder(q, 1), fits = (t) => f(`${t.title}\n${t.artist}`, t);
   // Some songs were only ever uploaded as a video. When no song has the words, videos that do come first.
   if (typed && kind === 'song' && !tracks.some(fits)) { const more = (await look(q, 'video').catch(() => [])).filter((t) => fits(t) && !tracks.some((x) => x.id === t.id)); tracks.unshift(...more); }
-  return { tracks, lists: [] };
+  if (typed) typing = { q, kind, page, seen: new Set(tracks.map((t) => t.id)) };
+  return { tracks, lists: [], more: true };
 }
 // Everything YouTube Music has by one artist: the songs, then videos of songs that are not among them.
 export async function artist(names) {

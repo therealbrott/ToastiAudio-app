@@ -1,5 +1,5 @@
 <script module>
-  let tab = $state('yt'), text = $state({ yt: '', spotify: '', radio: '' }), results = $state.raw({}), busy = $state(false), url = $state(''), n = 0;
+  let tab = $state('yt'), text = $state({ yt: '', spotify: '', radio: '' }), results = $state.raw({}), growing = $state(''), busy = $state(false), url = $state(''), n = 0;
 </script>
 <script>
   import { tr } from '../lib/i18n.svelte.js';
@@ -18,6 +18,17 @@
     const got = await app.try(() => run[k](q), tr('{0} search failed', tr(tabs[k])));
     if (id === n) busy = false;
     if (got) results = { ...results, [k]: { ...got, q } };
+  }
+  // More results as the list is scrolled. After a failed try it waits for the button.
+  async function grow(again) {
+    const k = tab, was = results[k];
+    if (!was?.more || growing || busy || (was.stuck && again !== true)) return;
+    growing = k;
+    const got = await call('searchMore', k, was.q, was.next, app.settings.radioOrder).catch(() => null);
+    growing = '';
+    if (results[k] !== was) return;
+    const seen = new Set(was.tracks.map((t) => t.id)), fresh = got?.tracks.filter((t) => !seen.has(t.id) && seen.add(t.id)) || [];
+    results = { ...results, [k]: got ? { ...was, tracks: [...was.tracks, ...fresh], more: got.more, next: got.next, stuck: false } : { ...was, stuck: true } };
   }
   async function open(e) {
     e.preventDefault(); busy = true;
@@ -44,12 +55,14 @@
     {#if r?.lists?.length}<div class="lists">{#each r.lists as l (l.id)}<button onclick={() => openList(l)} title={tr('Playlist by {0}', l.by)}>{l.name}</button>{/each}</div>{/if}
   </div>
 {/snippet}
-{#key tab}<TrackList tracks={r?.tracks || []} {header} />{/key}
+{#snippet footer()}{#if growing === tab}<p class="sub foot" role="status">{tr('Finding more…')}</p>{:else if r?.stuck}<p class="foot"><button onclick={() => grow(true)}>{tr('Show more')}</button></p>{/if}{/snippet}
+{#key tab}<TrackList tracks={r?.tracks || []} {header} {footer} onend={r?.more ? grow : null} />{/key}
 <style>
   .top { padding: 18px 20px 10px; display: grid; gap: 14px; }
   form { display: flex; gap: 8px; max-width: 640px; } form input { flex: 1; }
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
   .tabs button { background: none; border-radius: 0; padding: 7px 14px; border-bottom: 3px solid transparent; } .tabs button[aria-selected='true'] { border-color: var(--accent); font-weight: 600; }
   .need { background: var(--panel); border-radius: var(--r); padding: 16px 18px; max-width: 640px; display: grid; gap: 12px; justify-items: start; }
+  .foot { padding: 14px 20px 22px; }
   .lists { display: flex; flex-wrap: wrap; gap: 6px; }
 </style>

@@ -92,7 +92,13 @@ const track = (t) => t?.id && t.type !== 'episode' && !t.is_local ? {
 
 export async function search(q) {
   const r = await api('GET', '/search?' + new URLSearchParams({ q, type: 'track,playlist', limit: '10' }));
-  return { tracks: (r.tracks?.items || []).map(track).filter(Boolean), lists: (r.playlists?.items || []).filter(Boolean).map(list) };
+  return { tracks: (r.tracks?.items || []).map(track).filter(Boolean), lists: (r.playlists?.items || []).filter(Boolean).map(list), more: !!r.tracks?.next };
+}
+// Spotify gives ten at a time, so this asks for two pages at once. It stops at a thousand.
+export async function more(q, at) {
+  const page = (o) => (o >= 1000 ? null : api('GET', '/search?' + new URLSearchParams({ q, type: 'track', limit: '10', offset: String(o) })));
+  const l = (await Promise.all([page(at), page(at + 10)])).filter(Boolean);
+  return { tracks: l.flatMap((r) => r.tracks?.items || []).map(track).filter(Boolean), next: at + 20, more: l.length === 2 && !!l[1].tracks?.next };
 }
 const list = (p) => ({ id: p.id, src: 'spotify', name: p.name, by: p.owner?.display_name || '', cover: p.images?.[0]?.url || '' });
 export async function playlists() {

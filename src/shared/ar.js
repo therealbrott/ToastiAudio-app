@@ -25,6 +25,7 @@ export default {
 
   '{0} is not on YouTube Music, and Spotify could not play it': '{0} غير موجودة في YouTube Music، وتعذّر على Spotify تشغيلها', "{0} is only on Spotify. Sign in to Spotify's web player once and ToastiAudio can play it.": '{0} موجودة على Spotify فقط. سجّل الدخول إلى مشغل Spotify للويب مرة واحدة ليتمكن ToastiAudio من تشغيلها.', 
   'Works on local files, radio and YouTube. Spotify keeps its own.': 'يعمل مع الملفات المحلية والراديو وYouTube. أما Spotify فله توازنه الخاص.',
+  'Finding more…': 'البحث عن المزيد…', 'Show more': 'عرض المزيد',
   'songs': 'الأغاني', 'liked': 'المفضلة', 'history': 'السجل', 'Songs by {0}': 'أغاني {0}', 'Show songs from': 'عرض الأغاني من', 'On this PC': 'على هذا الجهاز', 'Both': 'كلاهما', 'Search YouTube Music': 'ابحث في YouTube Music', 'Finding songs…': 'البحث عن الأغاني…', 'Could not get the songs': 'تعذّر جلب الأغاني',
 
   // Player

@@ -166,14 +166,15 @@ async function link(url) {
   return { tracks: [{ id: 'u:' + u.href, src: 'url', url: u.href, title: decodeURIComponent(u.pathname.split('/').pop() || u.hostname), artist: u.hostname, duration: 0 }] };
 }
 
-async function radio(q, order) {
+async function radio(q, order, at = 0) {
   const by = ['clickcount', 'votes', 'bitrate'].includes(order) ? order : 'clickcount';
   let last;
   for (const host of ['de1', 'de2', 'fi1']) {
     try {
-      const r = await fetch(`https://${host}.api.radio-browser.info/json/stations/search?` + new URLSearchParams({ name: q, order: by, reverse: 'true', hidebroken: 'true', limit: '60' }), { headers: { 'User-Agent': 'ToastiAudio/0.1' }, signal: AbortSignal.timeout(8000) });
+      const r = await fetch(`https://${host}.api.radio-browser.info/json/stations/search?` + new URLSearchParams({ name: q, order: by, reverse: 'true', hidebroken: 'true', limit: '60', offset: String(+at || 0) }), { headers: { 'User-Agent': 'ToastiAudio/0.1' }, signal: AbortSignal.timeout(8000) });
       if (!r.ok) throw new Error('Radio directory answered ' + r.status);
-      return { lists: [], tracks: (await r.json()).map((s) => ({ id: 'u:' + s.stationuuid, src: 'url', live: true, hls: !!s.hls, url: s.url_resolved || s.url, title: s.name.trim(), artist: [s.country, s.tags?.split(',').slice(0, 2).join(', ')].filter(Boolean).join(' · '), album: '', duration: 0, cover: /^https:/.test(s.favicon) ? s.favicon : '', bitrate: s.bitrate })) };
+      const found = await r.json();
+      return { lists: [], more: found.length === 60, next: (+at || 0) + 60, tracks: found.map((s) => ({ id: 'u:' + s.stationuuid, src: 'url', live: true, hls: !!s.hls, url: s.url_resolved || s.url, title: s.name.trim(), artist: [s.country, s.tags?.split(',').slice(0, 2).join(', ')].filter(Boolean).join(' · '), album: '', duration: 0, cover: /^https:/.test(s.favicon) ? s.favicon : '', bitrate: s.bitrate })) };
     } catch (e) { last = e; }
   }
   throw last;
@@ -427,6 +428,8 @@ const calls = {
   openLink: (u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); },
   link, radio,
   artistSongs: async (from, names) => { names = [names].flat().map((n) => String(n).slice(0, 100)).filter(Boolean).slice(0, 5); return from === 'spotify' ? inside({ tracks: await spotify.artist(names) }).tracks : youtube.artist(names); },
+  // The next results of a search, asked for as the list is scrolled.
+  searchMore: async (from, q, at, order) => (from === 'yt' ? youtube.more(q) : from === 'spotify' ? inside(await spotify.more(q, +at || 10)) : radio(q, order, at)),
   ytSearch: (q, kind) => youtube.search(q, kind, true),
   ytNow: async () => (await yta()).now(), ytLists: async () => (await yta()).lists(), ytList: async (id) => (await yta()).open(String(id)),
   ytLogin: async (id, secret) => (await yta()).login(id, secret), ytLogout: async () => (await yta()).logout(),

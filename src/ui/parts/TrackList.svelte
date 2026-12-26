@@ -7,14 +7,17 @@
   import { call, clock, many } from '../lib/util.js';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
-  let { tracks, sortable = false, onmove = null, onremove = null, header = null, columns = true, jump = null } = $props();
+  let { tracks, sortable = false, onmove = null, onremove = null, header = null, columns = true, jump = null, onend = null, footer = null } = $props();
   let sort = $state({ key: '', dir: 1 }), top = $state(0), height = $state(600), headH = $state(0), picked = $state.raw(new Set()), anchor = 0, focus = $state(0), box = $state(), drag = $state(-1), over = $state(-1);
   const rowH = $derived({ compact: 36, normal: 48, roomy: 60 }[app.settings.density]);
   const rows = $derived(sort.key ? [...tracks].sort((a, b) => sorters[sort.key](a, b) * sort.dir) : tracks);
   const first = $derived(Math.max(0, Math.floor((top - headH) / rowH) - 6));
   const shown = $derived(rows.slice(first, first + Math.ceil(height / rowH) + 14));
   const nowId = $derived(player.track?.id);
-  $effect(() => { tracks; picked = new Set(); });
+  let had = [];
+  // A list that only grew keeps what was selected.
+  $effect(() => { const n = had.length, grew = n && tracks.length > n && tracks[0] === had[0] && tracks[n - 1] === had[n - 1]; had = tracks; if (!grew) picked = new Set(); });
+  $effect(() => { if (onend && rows.length && headH + rows.length * rowH - top - height < 900) onend(); });
   const order = (key) => { sort = sort.key !== key ? { key, dir: 1 } : sort.dir === 1 ? { key, dir: -1 } : { key: '', dir: 1 }; };
   function click(e, i) {
     focus = i;
@@ -87,6 +90,7 @@
       </div>
     {/each}
   </div>
+  {@render footer?.()}
 </div>
 <style>
   .box { flex: 1; min-height: 0; overflow-y: auto; position: relative; }

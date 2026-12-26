@@ -89,6 +89,8 @@ Search forgives spelling. In Arabic, أ إ آ ا count as the same letter, and s
 
 Spotify songs are matched to YouTube Music and to your own files even when one title is in Arabic and the other in English letters, such as أزمة مجتمع and Azmet Mogtama3. The artist and the length have to fit too.
 
+Streaming searches keep loading as you scroll. When YouTube Music runs out of songs, videos follow.
+
 The Artists page shows an artist once, even when your files spell the name in different ways. Open one, or right-click any song and choose **Songs by**, to see their songs on this PC, on YouTube Music, or on Spotify if it is connected. You can turn the joining off under **Settings, Advanced, Music folders**.
 
 ## Older PCs
